@@ -1,5 +1,5 @@
-import os
 from enum import Enum, auto
+from pathlib import Path
 
 import xmlschema
 
@@ -15,33 +15,15 @@ class ValidationResponse(Enum):
     UNKNOWN_ERROR = auto()
 
 
-schemas = []
-schemas.append(
-    xmlschema.XMLSchema(
-        os.path.join("schemas", "OpenSCENARIO_1_" + str(0) + ".xsd")
-    )
-)
-schemas.append(
-    xmlschema.XMLSchema(
-        os.path.join("schemas", "OpenSCENARIO_1_" + str(1) + ".xsd")
-    )
-)
-schemas.append(
-    xmlschema.XMLSchema(
-        os.path.join("schemas", "OpenSCENARIO_1_" + str(2) + ".xsd")
-    )
-)
-schemas.append(
-    xmlschema.XMLSchema(os.path.join("schemas", "OpenSCENARIO_1_3_1.xsd"))
-)
-schemas.append(
-    xmlschema.XMLSchema(os.path.join("schemas", "OpenSCENARIO_1_4.xsd"))
-)
-xodr_schema_1_8 = xmlschema.XMLSchema11(
-    os.path.join("schemas", "opendrive_1_8_core.xsd")
-)
+SCHEMA_DIR = Path("scenariogeneration", "schemas")
+
+schemas = [
+    xmlschema.XMLSchema(SCHEMA_DIR / f"OpenSCENARIO_1_{minor}.xsd")
+    for minor in ("0", "1", "2", "3_1", "4")
+]
+xodr_schema_1_8 = xmlschema.XMLSchema11(SCHEMA_DIR / "opendrive_1_8_core.xsd")
 xodr_schema = xmlschema.XMLSchema11(
-    os.path.join("schemas", "opendrive_1_9", "OpenDRIVE_Core.xsd")
+    SCHEMA_DIR / "opendrive_1_9" / "OpenDRIVE_Core.xsd"
 )
 
 
