@@ -8,7 +8,7 @@ packages=["scenariogeneration","scenariogeneration.xosc","scenariogeneration.xod
 include-package-data = true
 
 [tool.setuptools.package-data]
-scenariogeneration = ["../schemas/*.xsd"]
+scenariogeneration = ["schemas/**/*.xsd"]
 
 [project]
 name = "scenariogeneration" # REQUIRED, is the only field that cannot be marked as dynamic.
