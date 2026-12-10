@@ -11,6 +11,7 @@ Copyright (c) 2022 The scenariogeneration Authors.
 """
 
 import os
+import re
 import xml.etree.ElementTree as ET
 from typing import Optional
 
@@ -61,22 +62,27 @@ def prettify(
     for cdata_marker in lxml_element.xpath(
         '//*[starts-with(text(), "<![CDATA[")]'
     ):
+        if not cdata_marker.text.endswith("]]>"):
+            # Not a full CDATA marker; keep the value as escaped text
+            continue
         cdata_content = cdata_marker.text[len("<![CDATA[") : -len("]]>")]
         cdata_marker.text = etree.CDATA(cdata_content)
 
     # Now generate a 2-space indented pretty_print string (bytes type)
     # and Decode the bytes type pretty_print string to utf-8 encoded string,
-    # then replace 2-space indents with 4 spaces
-    pretty_print_str = (
+    # then convert the leading 2-space indents to 4 spaces. Only the
+    # leading whitespace of each line is converted so that text content
+    # (which may contain consecutive spaces) is left untouched.
+    pretty_print_str = re.sub(
+        r"^ +",
+        lambda match: indent_str * (len(match.group(0)) // 2),
         etree.tostring(
             lxml_element,
             pretty_print=True,
             encoding=encoding,
             xml_declaration=xml_declaration,
-        )
-        .decode(encoding)
-        .replace("  ", indent_str)
-        # .replace("'", '"') // This was added for geo_reference. Will remove for now since it's causing issues with stacking double quotations
+        ).decode(encoding),
+        flags=re.MULTILINE,
     )
 
     # Encode the string back into bytes type and return
