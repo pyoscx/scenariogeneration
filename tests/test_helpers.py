@@ -29,7 +29,10 @@ def test_prettify_preserves_consecutive_spaces_in_attributes():
 
     output = prettify(element).decode()
 
-    assert ET.fromstring(output).find("value").attrib["name"] == "double  spaced  name"
+    assert (
+        ET.fromstring(output).find("value").attrib["name"]
+        == "double  spaced  name"
+    )
 
 
 def test_prettify_indentation_is_four_spaces():
@@ -60,4 +63,6 @@ def test_prettify_unclosed_cdata_marker_is_kept_verbatim():
 
     # The value must not lose its last characters just because it resembles
     # an unclosed CDATA marker.
-    assert ET.fromstring(output).find("geo").text == "<![CDATA[+proj=utm +zone=32"
+    assert (
+        ET.fromstring(output).find("geo").text == "<![CDATA[+proj=utm +zone=32"
+    )
