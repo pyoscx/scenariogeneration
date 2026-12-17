@@ -197,6 +197,7 @@ def test_xosc_schema_validation(params, test_folder):
         "adjustable_planview",
         "super_elevation_automation_example",
         "road_with_speed_signs",
+        "all_possible_connections",
     ],
 )
 def test_ODR(tmpdir, python_file):

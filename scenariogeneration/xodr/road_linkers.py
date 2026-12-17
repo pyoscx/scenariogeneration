@@ -6,6 +6,31 @@ from abc import ABC, abstractmethod
 def wrap_pi(angle):
     return angle % (2 * np.pi)
 
+
+def _lanesection_local_s(road: "Road", lanesection: int) -> float:
+    """The s-value, relative to the start of the lane section, at the end of the
+    road the lane section belongs to.
+
+    Parameters
+    ----------
+    road : Road
+        the road
+    lanesection : int
+        0 (start of the road) or -1 (end of the road)
+
+    Returns
+    -------
+    float
+        0 at the start of the road, otherwise the distance from the start of
+        the last lane section to the end of the road.
+    """
+    if lanesection == 0:
+        return 0.0
+    return (
+        road.planview.get_total_length()
+        - road.lanes.lanesections[lanesection].s
+    )
+
 class _OffsetCalculator(ABC):
     """_OffsetCalculator is a base class that calculates the offset for junction type of roads
 
@@ -47,7 +72,8 @@ class _OffsetCalculator(ABC):
         lanes : list[Lane]
             the lanes used to calculate the width
         s : float
-            the s value to use for the width calculation
+            the s value, relative to the start of the lane section, to use
+            for the width calculation
         negative_offset : bool
             if the output should be negative
 
@@ -59,17 +85,7 @@ class _OffsetCalculator(ABC):
         offset_sign = 1
         if negative_offset:
             offset_sign = -1
-        offset_width = 0
-        for lane in lanes:
-            offset_width = offset_width + (
-                        lane.widths[self._lanesection].a
-                        + lane.widths[self._lanesection].b
-                        * s
-                        + lane.widths[self._lanesection].c
-                        * s**2
-                        + lane.widths[self._lanesection].d
-                        * s**3
-                    )
+        offset_width = sum(lane.get_width(s) for lane in lanes)
         return abs(offset_width)*offset_sign
 
     def _get_offset(self, offset_dict:dict, id:str|int) -> int:
@@ -101,7 +117,16 @@ class _OffsetCalculator(ABC):
 
 
 class _OffsetCalculatorCommonJunciton(_OffsetCalculator):
-    """Calculates offsets for a common junction"""
+    """Calculates offsets for a common junction
+
+    The side of the offset is decided by the connecting road's lanes: if it has
+    right lanes, the right lanes are aligned with the linked lanes of the
+    incoming road. This places every connecting road with lanes on one side
+    so that all its lanes meet the lanes they are linked to. A connecting road
+    with lanes on both sides and a non-zero offset cannot have all its lanes
+    meet (create_lane_links shifts the lane ids outwards on both sides), its
+    right lanes are aligned.
+    """
     def calc_lane_offset_for_neighbor(self):
         sgn = False
         offset = self._get_offset(getattr(self.main_road,self.offset_key),self.neighbor_road.id)
@@ -111,26 +136,76 @@ class _OffsetCalculatorCommonJunciton(_OffsetCalculator):
             lanes = getattr(self.neighbor_road.lanes.lanesections[self._lanesection],self.negative_offset_lanes)
         else:
             lanes = getattr(self.neighbor_road.lanes.lanesections[self._lanesection],self.possitive_offset_lanes)
-        s = 0
-        if self._lanesection == -1:
-            s = self.neighbor_road.planview.get_total_length()
+        s = _lanesection_local_s(self.neighbor_road, self._lanesection)
         return self._calc_offset_width(lanes[0:abs(offset)],s,sgn)
 
 class _OffsetCalculatorDirectJunciton(_OffsetCalculator):
-    """Calculates offsets for roads in a direct junction"""
+    """Calculates offsets for roads in a direct junction
+
+    In a direct junction one road is "wide" and one "narrow": the narrow
+    road's lanes are linked to lanes further out on the wide road, k=|offset|
+    lanes of the wide road lie between the two reference lines.
+    DirectJunctionCreator stores the offset in both roads:
+
+    - narrow road: sign(offset) is the side (own frame) of its linked lanes
+    - wide road: -sign(offset) is the side (own frame) of the k skipped lanes
+
+    For roads driving in the same direction (end to start) the two offsets
+    have opposite signs, for roads meeting head on (start-start, end-end)
+    they have the same sign.
+
+    The wide road is the one with more lanes on that side, so the k skipped
+    lanes are summed on the wide road, at its contact point.
+
+    Parameters
+    ----------
+    main_road : Road
+        the road this calculator belongs to
+    neighbor_road : Road
+        the road it connects to in the direct junction
+    lanesection : int
+        the main road's lane section at the contact point (0 or -1)
+    neighbor_lanesection : int
+        the neighbor's lane section at the contact point (0 or -1)
+    offset_key : str
+        "pred_direct_junction" or "succ_direct_junction" of the main road
+    same_direction : bool
+        True if the roads connect end to start
+    """
+    def __init__(self, main_road:"Road", neighbor_road:"Road", lanesection:int, neighbor_lanesection:int, offset_key:str, same_direction:bool):
+        super().__init__(main_road, neighbor_road, "leftlanes", "rightlanes", lanesection, offset_key)
+        self._neighbor_lanesection = neighbor_lanesection
+        self._same_direction = same_direction
+
+    @staticmethod
+    def _lanes_on_side(road: "Road", lanesection: int, side: int) -> list:
+        lanes = road.lanes.lanesections[lanesection]
+        return lanes.leftlanes if side > 0 else lanes.rightlanes
+
     def calc_lane_offset_for_neighbor(self):
-        sgn = False
-        if len(self.main_road.lanes.lanesections[self._lanesection].leftlanes) > 0:
-            sgn = True
+        """Returns the width of the skipped lanes of the wide road, with the sign
+        the _ConnectionAdjuster expects.
+
+        The neighbor's reference line lies at d = -sign(offset) * width to the
+        left of the main road's reference line (main road's frame). The
+        adjusters expect d when the main road connects with its start and -d
+        when it connects with its end.
+        """
         offset = self._get_offset(getattr(self.main_road,self.offset_key),self.neighbor_road.id)
-        if offset < 0:
-            lanes = getattr(self.main_road.lanes.lanesections[self._lanesection],self.negative_offset_lanes)
+        if offset == 0:
+            return 0.0
+        sign = int(np.sign(offset))
+        neighbor_sign = -sign if self._same_direction else sign
+        main_skipped = self._lanes_on_side(self.main_road, self._lanesection, -sign)
+        neighbor_skipped = self._lanes_on_side(self.neighbor_road, self._neighbor_lanesection, -neighbor_sign)
+        if len(main_skipped) > len(self._lanes_on_side(self.neighbor_road, self._neighbor_lanesection, neighbor_sign)):
+            # main road is the wide road
+            lanes, road, lanesection = main_skipped, self.main_road, self._lanesection
         else:
-            lanes = getattr(self.main_road.lanes.lanesections[self._lanesection],self.possitive_offset_lanes)
-        s = 0
-        if self._lanesection == -1:
-            s = self.main_road.planview.get_total_length()
-        return self._calc_offset_width(lanes[0:abs(offset)],s,sgn)
+            lanes, road, lanesection = neighbor_skipped, self.neighbor_road, self._neighbor_lanesection
+        s = _lanesection_local_s(road, lanesection)
+        negative = sign > 0 if self._lanesection == 0 else sign < 0
+        return self._calc_offset_width(lanes[0:abs(offset)], s, negative)
 
 class _OffsetCalculatorNormalRoads(_OffsetCalculator):
     """offsets for normal roads (always 0)"""
@@ -158,8 +233,9 @@ class _ConnectionAdjuster:
 
         offset_width = self._offset_calc.calc_lane_offset_for_neighbor()
         h = wrap_pi(h -self.main_dir_change)
-        x = offset_width * np.sin(h) + x
-        y = self._offset_def_sign*offset_width * np.cos(h) + y
+        # offset perpendicular to the heading: sign*(-sin(h), cos(h))
+        x = -self._offset_def_sign * offset_width * np.sin(h) + x
+        y = self._offset_def_sign * offset_width * np.cos(h) + y
         self.main_road.planview.set_start_point(x, y, h)
         self.main_road.planview.adjust_geometries(self.main_from_end)
 
@@ -168,8 +244,9 @@ class _ConnectionAdjuster:
         x, y, h = getattr(self.main_road.planview,self.main_point)()
         offset_width = self._offset_calc.calc_lane_offset_for_neighbor()
         h = wrap_pi(h-self.neighbor_dir_change)
-        x = offset_width * np.sin(h) + x
-        y = self._offset_def_sign*offset_width * np.cos(h) + y
+        # offset perpendicular to the heading: sign*(-sin(h), cos(h))
+        x = -self._offset_def_sign * offset_width * np.sin(h) + x
+        y = self._offset_def_sign * offset_width * np.cos(h) + y
         self.neighbor.planview.set_start_point(x, y, h)
         self.neighbor.planview.adjust_geometries(self.neighbor_from_end)
 
@@ -260,10 +337,8 @@ class _AdjustableData:
             tuple[float, float]
                 The recalculated x and y coordinates.
             """
-            dist = 0
+            dist = _lanesection_local_s(road, lanesection)
             start_offset = 0
-            if lanesection == -1:
-                dist = road.planview.get_total_length()
             if np.sign(lane_offset) == -1:
                 angle_addition = -common_direct_signs * np.pi / 2
                 for lane_iter in range((np.sign(lane_offset) * lane_offset)):
@@ -284,17 +359,9 @@ class _AdjustableData:
             new_y = y + start_offset * np.sin(h + angle_addition)
             return new_x, new_y
 
-    def _get_s_start(self, lane_section) -> float:
-
-        s_start = 0
-        if lane_section == -1:
-            s_start = self.neighbor_road.planview.get_total_length()
-        return s_start
-    def _get_s_end(self, lane_section) -> float:
-        s_end = 0
-        if lane_section == -1:
-            s_end = self.neighbor_road.planview.get_total_length()
-        return s_end
+    def _get_s(self, lane_section) -> float:
+        """s-value, relative to the lane section, where the neighbor connects"""
+        return _lanesection_local_s(self.neighbor_road, lane_section)
 
     def _set_center_roadmark(self, lane_section):
         self._center_roadmark = (
@@ -365,6 +432,8 @@ class AdjustableRoadAdjuster(RoadAdjuster):
         self.successor_data = successor_data(main_road,successor)
         self.predecessor_data = predecessor_data(main_road,predecessor)
     def adjust_roads(self) -> int:
+        if self.main_road.is_adjusted('planview'):
+            return 0
         if not (self.predecessor.is_adjusted('planview') and self.successor.is_adjusted('planview')):
             return 0
         clothoids = pcloth.SolveG2(
@@ -387,7 +456,7 @@ class AdjustableRoadAdjuster(RoadAdjuster):
 
         if self.main_road.planview.right_lane_defs is None and self.main_road.planview.left_lane_defs is None:
             if self.main_road.planview.center_road_mark is None:
-                center_road_mark = self.predecessor_data.center_roadmark()
+                center_road_mark = self.predecessor_data.center_roadmark
             else:
                 center_road_mark = self.main_road.planview.center_road_mark
             lanes = create_lanes_merge_split(
@@ -482,34 +551,41 @@ class SimpleRoadAdjuster(RoadAdjuster):
         ret_num += self._adjust_with_successor()
         return ret_num
 
+    @staticmethod
+    def _usable(neighbor: Optional[Road], adjuster: Optional[_ConnectionAdjuster]) -> bool:
+        """A connection can be used if there is a neighbor and an adjuster for it.
+        AdjustablePlanview neighbors are skipped, they are created by their own
+        AdjustableRoadAdjuster once both their neighbors are adjusted."""
+        return (
+            neighbor is not None
+            and adjuster is not None
+            and not isinstance(neighbor.planview, AdjustablePlanview)
+        )
+
     def _adjust_with_predecessor(self):
-        ret_num = 0
-        if not self.main_road.is_adjusted(self.domain):
-            if self.predecessor is not None and self.predecessor.is_adjusted(
-                self.domain
-            ):
-                self.predecessor_adjuster.adjust_main_from_neighbor()
-                ret_num += 1
-            elif self.successor is not None and self.successor.is_adjusted(
-                self.domain
-            ):
-                self.successor_adjuster.adjust_main_from_neighbor()
-                ret_num += 1
-        return ret_num
+        """Adjust the main road from the first adjusted neighbor (predecessor first)"""
+        if self.main_road.is_adjusted(self.domain):
+            return 0
+        for neighbor, adjuster in (
+            (self.predecessor, self.predecessor_adjuster),
+            (self.successor, self.successor_adjuster),
+        ):
+            if self._usable(neighbor, adjuster) and neighbor.is_adjusted(self.domain):
+                adjuster.adjust_main_from_neighbor()
+                return 1
+        return 0
 
     def _adjust_with_successor(self):
+        """Adjust the neighbors that are not adjusted yet from the main road"""
         ret_num = 0
-        if self.main_road.is_adjusted(self.domain):
-            if (
-                self.predecessor is not None
-                and not self.predecessor.is_adjusted(self.domain)
-            ):
-                self.predecessor_adjuster.adjust_neighbor()
-                ret_num += 1
-            if self.successor is not None and not self.successor.is_adjusted(
-                self.domain
-            ):
-                self.successor_adjuster.adjust_neighbor()
+        if not self.main_road.is_adjusted(self.domain):
+            return ret_num
+        for neighbor, adjuster in (
+            (self.predecessor, self.predecessor_adjuster),
+            (self.successor, self.successor_adjuster),
+        ):
+            if self._usable(neighbor, adjuster) and not neighbor.is_adjusted(self.domain):
+                adjuster.adjust_neighbor()
                 ret_num += 1
         return ret_num
 
@@ -523,7 +599,7 @@ class PrePreDirectAdjuster(_ConnectionAdjuster):
         self.neighbor_from_end = False
         self.main_dir_change = np.pi
         self.neighbor_dir_change = np.pi
-        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,"leftlanes","rightlanes",0,"pred_direct_junction")
+        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,0,0,"pred_direct_junction",same_direction=False)
         self._offset_def_sign = -1
 
 class SucPreDirectAdjuster(_ConnectionAdjuster):
@@ -535,7 +611,7 @@ class SucPreDirectAdjuster(_ConnectionAdjuster):
         self.neighbor_from_end = True
         self.main_dir_change = 0
         self.neighbor_dir_change = np.pi
-        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,"rightlanes","leftlanes",0,"pred_direct_junction")
+        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,0,-1,"pred_direct_junction",same_direction=True)
         self._offset_def_sign = -1
 
 class SucSucDirectAdjuster(_ConnectionAdjuster):
@@ -547,7 +623,7 @@ class SucSucDirectAdjuster(_ConnectionAdjuster):
         self.neighbor_from_end = True
         self.main_dir_change = 0
         self.neighbor_dir_change = 0
-        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,"leftlanes","rightlanes",-1,"succ_direct_junction")
+        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,-1,-1,"succ_direct_junction",same_direction=False)
         self._offset_def_sign = -1
 
 class PreSucDirectAdjuster(_ConnectionAdjuster):
@@ -559,7 +635,7 @@ class PreSucDirectAdjuster(_ConnectionAdjuster):
         self.neighbor_from_end = False
         self.main_dir_change = np.pi
         self.neighbor_dir_change = 0
-        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,"rightlanes","leftlanes",-1,"succ_direct_junction")
+        self._offset_calc = _OffsetCalculatorDirectJunciton(main_road, neighbor,-1,0,"succ_direct_junction",same_direction=True)
         self._offset_def_sign = -1
 
 
@@ -630,13 +706,13 @@ class AdjustablePreAsSucData(_AdjustableData):
         start_lane_section = -1
         # add recalculate here
         self._left_lanes = [
-                    ll.get_width(self._get_s_start(start_lane_section))
+                    ll.get_width(self._get_s(start_lane_section))
                     for ll in self.neighbor_road
                     .lanes.lanesections[start_lane_section]
                     .leftlanes
                 ]
         self._right_lanes = [
-            rl.get_width(self._get_s_start(start_lane_section))
+            rl.get_width(self._get_s(start_lane_section))
             for rl in self.neighbor_road
             .lanes.lanesections[start_lane_section]
             .rightlanes
@@ -652,13 +728,13 @@ class AdjustablePreAsPreData(_AdjustableData):
         # add recalculate here
 
         self._right_lanes = [
-            ll.get_width(self._get_s_start(start_lane_section))
+            ll.get_width(self._get_s(start_lane_section))
             for ll in self.neighbor_road
             .lanes.lanesections[start_lane_section]
             .leftlanes
         ]
         self._left_lanes = [
-            rl.get_width(self._get_s_start(start_lane_section))
+            rl.get_width(self._get_s(start_lane_section))
             for rl in self.neighbor_road
             .lanes.lanesections[start_lane_section]
             .rightlanes
@@ -673,13 +749,13 @@ class AdjustableSucAsSucData(_AdjustableData):
 
         # add recalculate here
         self._right_lanes = [
-            ll.get_width(self._get_s_end(end_lane_section))
+            ll.get_width(self._get_s(end_lane_section))
             for ll in self.neighbor_road
             .lanes.lanesections[end_lane_section]
             .leftlanes
         ]
         self._left_lanes = [
-            rl.get_width(self._get_s_end(end_lane_section))
+            rl.get_width(self._get_s(end_lane_section))
             for rl in self.neighbor_road
             .lanes.lanesections[end_lane_section]
             .rightlanes
@@ -692,13 +768,13 @@ class AdjustableSucAsPreData(_AdjustableData):
 
         # add recalculate here
         self._left_lanes = [
-            ll.get_width(self._get_s_end(end_lane_section))
+            ll.get_width(self._get_s(end_lane_section))
             for ll in self.neighbor_road
             .lanes.lanesections[end_lane_section]
             .leftlanes
         ]
         self._right_lanes = [
-            rl.get_width(self._get_s_end(end_lane_section))
+            rl.get_width(self._get_s(end_lane_section))
             for rl in self.neighbor_road
             .lanes.lanesections[end_lane_section]
             .rightlanes
@@ -715,10 +791,12 @@ class BaseAdjusterFactory:
 
     def _create_for_adjustable_planview(self) -> RoadAdjuster:
 
-        if self.pre is None and self.suc is None:
+        if self.pre is None or self.suc is None:
             raise UndefinedRoadNetwork(
-                    "An AdjustablePlanview needs both a predecessor and a successor."
+                    f"An AdjustablePlanview needs both a predecessor and a successor road (road {self.main.id})."
                 )
+        pre_adjuster = None
+        suc_adjuster = None
         if (
             self.pre.predecessor
             and str(self.pre.predecessor.element_id) == str(self.main.id)):
@@ -733,9 +811,15 @@ class BaseAdjusterFactory:
             suc_adjuster = AdjustableSucAsPreData
         elif (self.suc.successor and str(self.suc.successor.element_id) == str(self.main.id)):
             suc_adjuster = AdjustableSucAsSucData
+        if pre_adjuster is None or suc_adjuster is None:
+            raise UndefinedRoadNetwork(
+                f"Road {self.main.id} (AdjustablePlanview) and its predecessor/successor are not linked back to each other."
+            )
         return AdjustableRoadAdjuster(self.main,self.pre,self.suc,pre_adjuster,suc_adjuster)
 
     def _create_for_connecting_road(self) -> RoadAdjuster:
+        pre_adjuster = None
+        suc_adjuster = None
         if (
             self.pre and self.pre.predecessor
             and str(self.pre.predecessor.element_id) == str(self.main.road_type)):
@@ -750,19 +834,36 @@ class BaseAdjusterFactory:
             suc_adjuster = RoadSucAsPreAdjuster
         elif (self.suc and self.suc.successor and str(self.suc.successor.element_id) == str(self.main.road_type)):
             suc_adjuster = RoadSucAsSucAdjuster
-        if not (suc_adjuster is not None and pre_adjuster is not None):
+        if suc_adjuster is None or pre_adjuster is None:
             raise UndefinedRoadNetwork(f"Cannot determine both predecessor and successor for connecting road {self.main.id}")
         return SimpleRoadAdjuster('planview',self.main, self.pre, self.suc,pre_adjuster,suc_adjuster)
 
 
+    @staticmethod
+    def _has_road(direct_junction: dict, road_id) -> bool:
+        """direct junction dicts may use int or str keys"""
+        return int(road_id) in direct_junction or str(road_id) in direct_junction
+
+    def _neighbor_uses_end(self, neighbor: Road, junction_id) -> bool:
+        """Check if the neighbor connects to the direct junction with its end
+        (True) or its start (False)."""
+        if self._has_road(neighbor.succ_direct_junction, self.main.id):
+            return True
+        if self._has_road(neighbor.pred_direct_junction, self.main.id):
+            return False
+        return bool(
+            neighbor.successor
+            and neighbor.successor.element_type == ElementType.junction
+            and str(neighbor.successor.element_id) == str(junction_id)
+        )
+
     def _create_pre_adjuster(self):
         if not self.pre:
             return None
-        if len(self.main.pred_direct_junction) == 1:
-            if self.pre.successor and self.pre.successor.element_id == self.main.predecessor.element_id:
+        if self._has_road(self.main.pred_direct_junction, self.pre.id):
+            if self._neighbor_uses_end(self.pre, self.main.predecessor.element_id):
                 return SucPreDirectAdjuster
-            else:
-                return PrePreDirectAdjuster
+            return PrePreDirectAdjuster
 
         if (self.pre.predecessor
             and str(self.pre.predecessor.element_id) == str(self.main.id)):
@@ -775,11 +876,10 @@ class BaseAdjusterFactory:
     def _create_suc_adjuster(self):
         if not self.suc:
             return None
-        if len(self.main.succ_direct_junction) == 1:
-            if self.suc.successor and self.suc.successor.element_id == self.main.successor.element_id:
+        if self._has_road(self.main.succ_direct_junction, self.suc.id):
+            if self._neighbor_uses_end(self.suc, self.main.successor.element_id):
                 return SucSucDirectAdjuster
-            else:
-                return PreSucDirectAdjuster
+            return PreSucDirectAdjuster
         if (self.suc.predecessor
             and str(self.suc.predecessor.element_id) == str(self.main.id)
         ):
