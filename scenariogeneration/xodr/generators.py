@@ -171,6 +171,7 @@ def create_road(
             raw_length = max(raw_length, max([x.s_end for x in right_lanes]))
         if raw_length == 0:
             raw_length = 100  # just a dummy value
+        pv._lanes_length = raw_length
     else:
         pv.add_geometry(geometry)
         raw_length += geometry.length

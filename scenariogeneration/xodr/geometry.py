@@ -105,6 +105,9 @@ class AdjustablePlanview:
         self.center_road_mark = center_road_mark
         self.lane_width = lane_width
         self.lane_width_end = lane_width_end
+        # length the placeholder lanes (created by create_road before the
+        # geometry exists) were built with, None if unknown
+        self._lanes_length = None
 
 
 class PlanView(XodrBase):

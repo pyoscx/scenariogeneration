@@ -1341,3 +1341,92 @@ def test_direct_junction_minimum_connection_pred_pred(
     assert len(junction_creator.junction.connections[0].links) == 2
     assert junction_creator.junction.connections[0].links[0] == (1, -1)
     assert junction_creator.junction.connections[0].links[1] == (-1, 1)
+
+
+
+def _add_incoming(jc, road, geometry, road_connection=None):
+    if geometry == "cartesian":
+        jc.add_incoming_road_cartesian_geometry(road, 0, 0, 0, road_connection)
+    else:
+        jc.add_incoming_road_circular_geometry(road, 20, 0, road_connection)
+
+
+@pytest.mark.parametrize("geometry", ["cartesian", "circular"])
+def test_common_junction_adjustable_planview_with_its_start(geometry):
+    road = xodr.create_road(xodr.AdjustablePlanview(), 1, 2, 2)
+    jc = xodr.CommonJunctionCreator(100, "my junc")
+    _add_incoming(jc, road, geometry, "predecessor")
+    assert jc.incoming_roads == [road]
+
+
+@pytest.mark.parametrize("already_linked", [False, True])
+@pytest.mark.parametrize("geometry", ["cartesian", "circular"])
+def test_common_junction_rejects_adjustable_planview_with_its_end(geometry, already_linked):
+    """the creator needs the length of the road to read its lanes at the end"""
+    road = xodr.create_road(xodr.AdjustablePlanview(), 1, 2, 2)
+    jc = xodr.CommonJunctionCreator(100, "my junc")
+    if already_linked:
+        road.add_successor(xodr.ElementType.junction, 100)
+    with pytest.raises(xodr.GeneralIssueInputArguments):
+        _add_incoming(jc, road, geometry, None if already_linked else "successor")
+    # nothing was added for the rejected road
+    assert jc.incoming_roads == []
+    assert road.predecessor is None
+    assert (road.successor is not None) == already_linked
+
+
+@pytest.mark.parametrize("road_connection", ["predecessor", "successor"])
+def test_common_junction_rejects_adjustable_planview_without_lanes(road_connection):
+    road = xodr.create_road(
+        xodr.AdjustablePlanview(), 1, left_lanes=None, right_lanes=None, center_road_mark=None
+    )
+    jc = xodr.CommonJunctionCreator(100, "my junc")
+    with pytest.raises(xodr.GeneralIssueInputArguments):
+        _add_incoming(jc, road, "cartesian", road_connection)
+    assert jc.incoming_roads == []
+
+
+def _direct_junction_roads(adjustable, lanes=True, adjustable_end=True):
+    kw = {} if lanes else dict(left_lanes=None, right_lanes=None, center_road_mark=None)
+    road1 = xodr.create_road(xodr.Line(100), 1, 2, 2)
+    road2 = xodr.create_road(xodr.Line(100), 2, 1, 1)
+    if adjustable == "incoming":
+        road1 = xodr.create_road(xodr.AdjustablePlanview(), 1, **({"left_lanes": 2, "right_lanes": 2} if lanes else kw))
+        (road1.add_successor if adjustable_end else road1.add_predecessor)(xodr.ElementType.junction, 100)
+        road2.add_predecessor(xodr.ElementType.junction, 100)
+    else:
+        road2 = xodr.create_road(xodr.AdjustablePlanview(), 2, **({"left_lanes": 1, "right_lanes": 1} if lanes else kw))
+        road1.add_successor(xodr.ElementType.junction, 100)
+        (road2.add_successor if adjustable_end else road2.add_predecessor)(xodr.ElementType.junction, 100)
+    return road1, road2
+
+
+@pytest.mark.parametrize("adjustable", ["incoming", "linked"])
+@pytest.mark.parametrize("adjustable_end", [True, False])
+@pytest.mark.parametrize("lane_ids", [None, "offset"])
+def test_direct_junction_adjustable_planview(adjustable, adjustable_end, lane_ids):
+    road1, road2 = _direct_junction_roads(adjustable, adjustable_end=adjustable_end)
+    jc = xodr.DirectJunctionCreator(100, "my exit")
+    if lane_ids is None:
+        jc.add_connection(road1, road2)
+    else:
+        # road1 lane -2 continues as the outer lane of road2
+        end_to_end = road2.successor is not None and road1.successor is not None
+        start_to_start = road2.predecessor is not None and road1.predecessor is not None
+        jc.add_connection(road1, road2, -2, 1 if (end_to_end or start_to_start) else -1)
+    assert len(jc.junction.connections) == 1
+
+
+@pytest.mark.parametrize("adjustable", ["incoming", "linked"])
+@pytest.mark.parametrize("lane_ids", [None, (-2, -1)])
+def test_direct_junction_rejects_adjustable_planview_without_lanes(adjustable, lane_ids):
+    road1, road2 = _direct_junction_roads(adjustable, lanes=False, adjustable_end=False)
+    jc = xodr.DirectJunctionCreator(100, "my exit")
+    with pytest.raises(xodr.GeneralIssueInputArguments):
+        if lane_ids is None:
+            jc.add_connection(road1, road2)
+        else:
+            jc.add_connection(road1, road2, *lane_ids)
+    # nothing was written to the roads or the junction
+    assert road1.succ_direct_junction == {} and road2.pred_direct_junction == {}
+    assert jc.junction.connections == []
