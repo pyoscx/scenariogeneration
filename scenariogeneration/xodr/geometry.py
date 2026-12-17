@@ -1359,8 +1359,10 @@ class Spiral(_BaseGeometry):
         Length of the spiral. Either `length`, `angle`, or `cdot` must
         be provided.
     angle : float, optional
-        Angle of the spiral. Either `length`, `angle`, or `cdot` must
-        be provided.
+        Heading change along the spiral. The length is
+        `2 * abs(angle) / abs(curvstart + curvend)`. The curvatures
+        set the direction of the turn. Either `length`, `angle`, or
+        `cdot` must be provided.
     cdot : float, optional
         Curvature change of the spiral. Either `length`, `angle`, or
         `cdot` must be provided.
@@ -1404,8 +1406,10 @@ class Spiral(_BaseGeometry):
             Length of the spiral. Either `length`, `angle`, or `cdot` must
             be provided.
         angle : float, optional
-            Angle of the spiral. Either `length`, `angle`, or `cdot` must
-            be provided.
+            Heading change along the spiral. The length is
+            `2 * abs(angle) / abs(curvstart + curvend)`. The curvatures
+            set the direction of the turn. Either `length`, `angle`, or
+            `cdot` must be provided.
         cdot : float, optional
             Curvature change of the spiral. Either `length`, `angle`, or
             `cdot` must be provided.
@@ -1416,6 +1420,8 @@ class Spiral(_BaseGeometry):
             If none of `length`, `angle`, or `cdot` is provided.
         ToManyOptionalArguments
             If more than one of `length`, `angle`, or `cdot` is provided.
+        ValueError
+            If `angle` is provided and `curvstart + curvend` is 0.
         """
         super().__init__()
         self.curvstart = curvstart
@@ -1427,9 +1433,12 @@ class Spiral(_BaseGeometry):
                 "Spiral is overdefined, please use only one of the optional inputs"
             )
         if angle:
-            self.length = (
-                2 * abs(angle) / np.maximum(abs(curvend), abs(curvstart))
-            )
+            if curvstart + curvend == 0:
+                raise ValueError(
+                    "The heading change of a spiral with curvstart + curvend"
+                    " = 0 is 0, so angle cannot be used to set its length."
+                )
+            self.length = 2 * abs(angle) / abs(curvstart + curvend)
 
         elif cdot:
             self.length = (self.curvend - self.curvstart) / cdot
