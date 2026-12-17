@@ -104,6 +104,7 @@ ODR_FILES = [
     "adjustable_planview",
     "super_elevation_automation_example",
     "road_with_speed_signs",
+    "all_possible_connections",
 ]
 
 

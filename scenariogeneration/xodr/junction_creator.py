@@ -17,6 +17,7 @@ import pyclothoids as pcloth
 
 from .enumerations import ContactPoint, ElementType, JunctionType
 from .exceptions import (
+    GeneralIssueInputArguments,
     MixingDrivingDirection,
     NotEnoughInputArguments,
     NotSameAmountOfLanesError,
@@ -28,10 +29,64 @@ from .generators import (
     _get_related_lanesection,
     create_road,
 )
-from .geometry import Line, Spiral
+from .geometry import AdjustablePlanview, Line, Spiral
 from .links import Connection, Junction
 
 STD_START_CLOTH = 1 / 1000000000
+
+
+def _check_adjustable_planview(
+    road: "Road",
+    junction_id: int,
+    connected_with_end: bool,
+    common_junction: bool,
+) -> None:
+    """Raise for the AdjustablePlanview cases the junction creators can't
+    handle.
+
+    The creators read the lanes of every road when the junction is created.
+    For an AdjustablePlanview road these are the lanes create_road built
+    before the geometry exists, which is enough in these cases:
+    - a direct junction, connected with either end;
+    - a common junction, connected with the start of the road.
+
+    Parameters
+    ----------
+    road : Road
+        The road to check.
+    junction_id : int
+        The id of the junction, used in the error message.
+    connected_with_end : bool
+        True if the road connects to the junction with its end (successor).
+    common_junction : bool
+        True for a common junction, False for a direct junction.
+
+    Raises
+    ------
+    GeneralIssueInputArguments
+        If the road has an AdjustablePlanview without lanes (lanes taken
+        from the neighbours), or connects to a common junction with its end.
+    """
+    if not isinstance(road.planview, AdjustablePlanview):
+        return
+    if not road.lanes.lanesections:
+        raise GeneralIssueInputArguments(
+            "road "
+            + str(road.id)
+            + " has an AdjustablePlanview without lanes; lanes cannot be"
+            + " taken from the neighbors through junction "
+            + str(junction_id)
+            + ", define the lanes of the road."
+        )
+    if common_junction and connected_with_end:
+        raise GeneralIssueInputArguments(
+            "road "
+            + str(road.id)
+            + " has an AdjustablePlanview and can only connect to the common"
+            + " junction "
+            + str(junction_id)
+            + " with its start (predecessor), not with its end."
+        )
 
 
 class CommonJunctionCreator:
@@ -139,12 +194,18 @@ class CommonJunctionCreator:
             Specifies how the incoming road connects to the junction
             ('predecessor' or 'successor'). Default is None.
 
+        Raises
+        ------
+        GeneralIssueInputArguments
+            If the road has an AdjustablePlanview and connects with its end,
+            or has no lanes.
+
         Returns
         -------
         None
         """
-        self.incoming_roads.append(road)
         self._handle_connection_input(road, road_connection)
+        self.incoming_roads.append(road)
         self._radie.append(radius)
         self._angles.append(angle)
         self._circular_junction = True
@@ -181,12 +242,18 @@ class CommonJunctionCreator:
             Specifies how the incoming road connects to the junction
             ('predecessor' or 'successor'). Default is None.
 
+        Raises
+        ------
+        GeneralIssueInputArguments
+            If the road has an AdjustablePlanview and connects with its end,
+            or has no lanes.
+
         Returns
         -------
         None
         """
-        self.incoming_roads.append(road)
         self._handle_connection_input(road, road_connection)
+        self.incoming_roads.append(road)
 
         self._x.append(x)
         self._y.append(y)
@@ -439,7 +506,13 @@ class CommonJunctionCreator:
         -------
         None
         """
-        # if isinstance(road.planview, AdjustablePlanview):
+        if road_connection is not None:
+            connected_with_end = road_connection == "successor"
+        else:
+            connected_with_end = bool(
+                road.successor and road.successor.element_id == self.id
+            )
+        _check_adjustable_planview(road, self.id, connected_with_end, True)
         if road_connection is not None:
             if road_connection == "successor":
                 road.add_successor(ElementType.junction, self.id)
@@ -1642,12 +1715,17 @@ class DirectJunctionCreator:
         NotSameAmountOfLanesError
             If the number of incoming and linked lane IDs are not the
             same.
+        GeneralIssueInputArguments
+            If one of the roads has an AdjustablePlanview without lanes.
 
         Returns
         -------
         None
         """
 
+        for road in (incoming_road, linked_road):
+            # a direct junction works with either end of the road
+            _check_adjustable_planview(road, self.id, False, False)
         linked_lane_offset = 0
         inc_lane_offset = 0
         incoming_main_road = False

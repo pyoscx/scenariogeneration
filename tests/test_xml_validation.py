@@ -284,7 +284,11 @@ def test_xosc_schema_validation(params, test_folder):
         "adjustable_planview",
         "super_elevation_automation_example",
         "road_with_speed_signs",
+<<<<<<< HEAD
         "roadworks_permanent_temporary_layers",
+=======
+        "all_possible_connections",
+>>>>>>> d687515 (fix some bugs for road adjusters)
     ],
 )
 def test_ODR(tmpdir, python_file):
