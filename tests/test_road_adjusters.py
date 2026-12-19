@@ -56,7 +56,7 @@ class TestPrePre:
     def test_no_set_geom(self, roads):
         pre, main, suc = roads
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
         assert not main.is_adjusted("planview")
         assert not pre.is_adjusted("planview")
@@ -67,7 +67,7 @@ class TestPrePre:
         pre.planview.set_start_point(0, 0, -np.pi)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -88,7 +88,7 @@ class TestPrePre:
         suc.planview.set_start_point(20, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             main.planview.get_end_point(), (20, 0, 0)
@@ -108,7 +108,7 @@ class TestPrePre:
         main.planview.set_start_point(10, 0, 0)
         main.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             suc.planview.get_end_point(), (30, 0, 0)
@@ -128,7 +128,7 @@ class TestPrePre:
         pre.planview.set_start_point(0, 0, -np.pi)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
 
         np.testing.assert_almost_equal(
@@ -143,7 +143,7 @@ class TestPrePre:
         pre.planview.set_start_point(10, 0, np.pi)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -164,7 +164,7 @@ class TestPrePre:
         suc.planview.set_start_point(20, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -216,7 +216,7 @@ class TestPreSuc:
     def test_no_set_geom(self, roads):
         pre, main, suc = roads
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
         assert not main.is_adjusted("planview")
         assert not pre.is_adjusted("planview")
@@ -227,7 +227,7 @@ class TestPreSuc:
         pre.planview.set_start_point(0, 0, -np.pi)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -248,7 +248,7 @@ class TestPreSuc:
         suc.planview.set_start_point(30, 0, -np.pi)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             main.planview.get_end_point(), (20, 0, 0)
@@ -268,7 +268,7 @@ class TestPreSuc:
         main.planview.set_start_point(10, 0, 0)
         main.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             suc.planview.get_end_point(), (20, 0, np.pi)
@@ -288,7 +288,7 @@ class TestPreSuc:
         pre.planview.set_start_point(10, 0, np.pi)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -309,7 +309,7 @@ class TestPreSuc:
         suc.planview.set_start_point(30, 0, np.pi)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -361,7 +361,7 @@ class TestSucPre:
     def test_no_set_geom(self, roads):
         pre, main, suc = roads
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
         assert not main.is_adjusted("planview")
         assert not pre.is_adjusted("planview")
@@ -372,7 +372,7 @@ class TestSucPre:
         pre.planview.set_start_point(0, 0, 0)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -393,7 +393,7 @@ class TestSucPre:
         suc.planview.set_start_point(20, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             main.planview.get_end_point(), (20, 0, 0)
@@ -413,7 +413,7 @@ class TestSucPre:
         main.planview.set_start_point(10, 0, 0)
         main.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             suc.planview.get_end_point(), (30, 0, 0)
@@ -433,7 +433,7 @@ class TestSucPre:
         pre.planview.set_start_point(0, 0, 0)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -454,7 +454,7 @@ class TestSucPre:
         suc.planview.set_start_point(20, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -507,7 +507,7 @@ class TestSucSuc:
     def test_no_set_geom(self, roads):
         pre, main, suc = roads
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
         assert not main.is_adjusted("planview")
         assert not pre.is_adjusted("planview")
@@ -518,7 +518,7 @@ class TestSucSuc:
         pre.planview.set_start_point(0, 0, 0)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -539,7 +539,7 @@ class TestSucSuc:
         suc.planview.set_start_point(20, 0, np.pi)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             main.planview.get_end_point(), (10, 0, 0)
@@ -557,7 +557,7 @@ class TestSucSuc:
         main.planview.set_start_point(10, 0, 0)
         main.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
         np.testing.assert_almost_equal(
             suc.planview.get_end_point(), (20, 0, np.pi)
@@ -577,7 +577,7 @@ class TestSucSuc:
         pre.planview.set_start_point(0, 0, 0)
         pre.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -598,7 +598,7 @@ class TestSucSuc:
         suc.planview.set_start_point(30, 0, np.pi)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 2
 
         np.testing.assert_almost_equal(
@@ -680,7 +680,7 @@ class TestAdjustablePlanView:
         suc.planview.set_start_point(10, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
 
     @pytest.mark.parametrize("roads,expected_pre_type,expected_suc_type", [
@@ -696,7 +696,7 @@ class TestAdjustablePlanView:
         suc.planview.set_start_point(40, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         assert not isinstance(main.planview, xodr.AdjustablePlanview)
         assert isinstance(adjuster.predecessor_data,expected_pre_type)
@@ -709,7 +709,7 @@ class TestAdjustablePlanView:
         suc.planview.set_start_point(40, 0, np.pi)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         np.testing.assert_almost_equal(
             main.planview.get_start_point(), (10, 0, 0)
@@ -725,7 +725,7 @@ class TestAdjustablePlanView:
         suc.planview.set_start_point(40, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         np.testing.assert_almost_equal(
             main.planview.get_start_point(), (10, 0, 0)
@@ -742,7 +742,7 @@ class TestAdjustablePlanView:
         suc.planview.set_start_point(40, 0, np.pi)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         np.testing.assert_almost_equal(
             main.planview.get_start_point(), (10, 0, 0)
@@ -759,7 +759,7 @@ class TestAdjustablePlanView:
         suc.planview.set_start_point(30, 0, 0)
         suc.planview.adjust_geometries()
         factory = BaseAdjusterFactory(main, pre, suc)
-        adjuster = factory.create_road_adjuster()
+        adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         np.testing.assert_almost_equal(
             main.planview.get_start_point(), (10, 0, 0)
@@ -774,7 +774,7 @@ class TestAdjustablePlanView:
         pre.planview.adjust_geometries()
         suc.planview.set_start_point(40, 0, 0)
         suc.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjuster()
+        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         # second call must not rebuild the road or count it again
         assert adjuster.adjust_roads() == 0
@@ -797,7 +797,7 @@ class TestAdjustablePlanView:
         pre.planview.adjust_geometries()
         suc.planview.set_start_point(40, 5, 0)
         suc.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjuster()
+        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         lanesection = main.lanes.lanesections[0]
         assert len(lanesection.leftlanes) == 2
@@ -816,7 +816,7 @@ class TestAdjustablePlanView:
         else:
             factory = BaseAdjusterFactory(main, pre, None)
         with pytest.raises(xodr.UndefinedRoadNetwork):
-            factory.create_road_adjuster()
+            factory.create_road_adjusters()[0]
 
     def test_adjustable_neighbor_not_linked_back(self):
         pre = xodr.create_road(xodr.Line(10), 0)
@@ -827,7 +827,7 @@ class TestAdjustablePlanView:
         suc.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
         # pre has no link to main
         with pytest.raises(xodr.UndefinedRoadNetwork):
-            BaseAdjusterFactory(main, pre, suc).create_road_adjuster()
+            BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
 
     def test_full_network_with_adjustable(self, roads_suc_pre):
         """pre and suc are fixed, the normal roads must not try to move the
@@ -839,8 +839,9 @@ class TestAdjustablePlanView:
         suc.planview.adjust_geometries()
         roads = {"0": pre, "1": main, "2": suc}
         adjusters = [
-            f.create_road_adjuster()
-            for f in RoadBuilder(roads).create_road_adjusters()
+            a
+            for f in RoadBuilder(roads).create_factories()
+            for a in f.create_road_adjusters()
         ]
         assert sum(a.adjust_roads() for a in adjusters) == 1
         assert sum(a.adjust_roads() for a in adjusters) == 0
@@ -862,7 +863,7 @@ class TestBuilder:
         main.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start)
         # suc is not linked to junction 100
         with pytest.raises(xodr.UndefinedRoadNetwork):
-            BaseAdjusterFactory(main, pre, suc).create_road_adjuster()
+            BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
 
 
     def test_create_road_adjuster_normal_roads(self):
@@ -875,7 +876,7 @@ class TestBuilder:
         suc.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
 
         builder = RoadBuilder({"0": pre, "1": main, "2": suc})
-        roadfactories = builder.create_road_adjusters()
+        roadfactories = builder.create_factories()
         assert roadfactories[0].main.id == pre.id
         assert roadfactories[0].pre.id == main.id
 
@@ -896,10 +897,20 @@ class TestBuilder:
         suc.add_predecessor(xodr.ElementType.junction, 100)
 
         builder = RoadBuilder({"0": pre, "1": main, "2": suc})
-        roadfactories = builder.create_road_adjusters()
-        assert roadfactories[0].pre.id == pre.id
-        assert roadfactories[0].main.id == main.id
-        assert roadfactories[0].suc.id == suc.id
+        roadfactories = builder.create_factories()
+        assert [f.main for f in roadfactories] == [pre, main, suc]
+        assert roadfactories[1].pre.id == pre.id
+        assert roadfactories[1].main.id == main.id
+        assert roadfactories[1].suc.id == suc.id
+        # the incoming roads reach the connecting road through the junction
+        assert roadfactories[0].pre_junction_neighbors == [main]
+        assert roadfactories[2].pre_junction_neighbors == [main]
+        # only the connecting road places anything
+        assert [len(f.create_road_adjusters()) for f in roadfactories] == [
+            0,
+            1,
+            0,
+        ]
 
     def test_create_road_adjuster_adjustable_planview(self):
         pre = xodr.create_road(xodr.Line(10), 0)
@@ -911,7 +922,7 @@ class TestBuilder:
         suc.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
 
         builder = RoadBuilder({"0": pre, "1": main, "2": suc})
-        roadfactories = builder.create_road_adjusters()
+        roadfactories = builder.create_factories()
         assert roadfactories[0].main.id == pre.id
         assert roadfactories[0].pre.id == main.id
 
@@ -937,8 +948,8 @@ class TestAdjustersWithOffsets():
 
         road_builder = RoadBuilder(odr.roads)
         roads_adjusted = 1
-        factories = road_builder.create_road_adjusters()
-        adjusters = [x.create_road_adjuster() for x in factories]
+        factories = road_builder.create_factories()
+        adjusters = [a for x in factories for a in x.create_road_adjusters()]
         while roads_adjusted < len(odr.roads):
             for r in adjusters:
                 roads_adjusted += r.adjust_roads()
@@ -1314,7 +1325,7 @@ class TestDirectAdjusters():
         suc2.pred_direct_junction[0] = 1
         pre.planview.adjust_geometries()
         neighbor = suc if neighbor_id == 2 else suc2
-        adjuster = BaseAdjusterFactory(main=pre, suc=neighbor).create_road_adjuster()
+        adjuster = BaseAdjusterFactory(main=pre, suc=neighbor).create_road_adjusters()[0]
         assert isinstance(adjuster.successor_adjuster, PreSucDirectAdjuster)
         assert adjuster.adjust_roads() == 1
         np.testing.assert_almost_equal(neighbor.planview.get_start_point(), expected)
@@ -1329,7 +1340,7 @@ class TestDirectAdjusters():
         pre.succ_direct_junction[2] = 1
         suc.pred_direct_junction[0] = -1
         pre.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main=pre, suc=other).create_road_adjuster()
+        adjuster = BaseAdjusterFactory(main=pre, suc=other).create_road_adjusters()[0]
         assert adjuster.successor_adjuster is None
         assert adjuster.predecessor_adjuster is None
         assert adjuster.adjust_roads() == 0
@@ -1374,7 +1385,7 @@ class TestDirectAdjusters():
             factory = BaseAdjusterFactory(main=suc, suc=pre)
         else:
             factory = BaseAdjusterFactory(main=suc, pre=pre)
-        assert factory.create_road_adjuster().adjust_roads() == 1
+        assert factory.create_road_adjusters()[0].adjust_roads() == 1
         np.testing.assert_almost_equal(free_road.planview.get_start_point(), expected_start)
         np.testing.assert_almost_equal(free_road.planview.get_end_point(), expected_end)
 
@@ -1418,7 +1429,7 @@ def test_direct_adjusters_rotated(case, lanes, fixed, theta):
             factory = BaseAdjusterFactory(main=suc, pre=pre)
         else:
             factory = BaseAdjusterFactory(main=suc, suc=pre)
-        assert factory.create_road_adjuster().adjust_roads() == 1
+        assert factory.create_road_adjusters()[0].adjust_roads() == 1
         return free_road.planview.get_start_point(), free_road.planview.get_end_point()
 
     reference = run(0)
@@ -1492,7 +1503,7 @@ def test_common_junction_offset_uses_lane_width_at_contact(fixed, offset):
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
         roads = {"0": pre, "1": main, "2": suc}
-        adjusters = [f.create_road_adjuster() for f in RoadBuilder(roads).create_road_adjusters()]
+        adjusters = [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
         while sum(a.adjust_roads() for a in adjusters):
             pass
         return [_road_pos(r) for r in (pre, main, suc)]
@@ -1520,7 +1531,7 @@ def test_direct_junction_offset_uses_lane_width_at_contact(fixed, neighbor_end):
         fixed_road = main if fixed == "main" else neighbor
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main=main, suc=neighbor).create_road_adjuster()
+        adjuster = BaseAdjusterFactory(main=main, suc=neighbor).create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         return [_road_pos(r) for r in (main, neighbor)]
 
@@ -1542,7 +1553,7 @@ def test_adjustable_planview_uses_lane_width_at_contact():
     pre.planview.adjust_geometries()
     suc.planview.set_start_point(40, 5, 0)
     suc.planview.adjust_geometries()
-    assert BaseAdjusterFactory(main, pre, suc).create_road_adjuster().adjust_roads() == 1
+    assert BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0].adjust_roads() == 1
     start = main.lanes.lanesections[0]
     assert np.isclose(start.rightlanes[0].get_width(0), 3.6)
     assert np.isclose(start.rightlanes[1].get_width(0), 2.5)
@@ -1609,7 +1620,7 @@ def test_connecting_roads_meet_their_linked_lanes(main_lanes):
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
         roads = {"0": pre, "1": main, "2": suc}
-        adjusters = [f.create_road_adjuster() for f in RoadBuilder(roads).create_road_adjusters()]
+        adjusters = [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
         while sum(a.adjust_roads() for a in adjusters):
             pass
         create_lane_links(pre, main)
@@ -1669,7 +1680,7 @@ def test_direct_junction_creator_lanes_meet(main, fixed):
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
         side = "suc" if _connects_with_end(main_road, 100) else "pre"
-        adjuster = BaseAdjusterFactory(main=main_road, **{side: neighbor}).create_road_adjuster()
+        adjuster = BaseAdjusterFactory(main=main_road, **{side: neighbor}).create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
 
         for connection in creator.junction.connections:
@@ -1688,16 +1699,17 @@ def test_direct_junction_creator_lanes_meet(main, fixed):
 
 def _run_builder(roads):
     """run all adjusters from RoadBuilder until nothing changes, return the number of adjusted roads"""
-    adjusters = [f.create_road_adjuster() for f in RoadBuilder(roads).create_road_adjusters()]
+    adjusters = [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
     while sum(a.adjust_roads() for a in adjusters):
         pass
     return sum(r.is_adjusted("planview") for r in roads.values())
 
 
 class TestBuilderDirectJunction:
-    def test_one_factory_per_direct_connection(self):
-        """main has two neighbours after its end: each gets its own factory,
-        and both neighbours get one back to main"""
+    def test_one_adjuster_per_direct_connection(self):
+        """main has two neighbours after its end: one factory per road, and
+        main's factory gives an adjuster for each neighbour, both neighbours
+        one back to main"""
         main = xodr.create_road(xodr.Line(10), 1, left_lanes=2, right_lanes=2)
         straight = xodr.create_road(xodr.Line(10), 2, left_lanes=2, right_lanes=2)
         ramp = xodr.create_road(xodr.Line(10), 3, left_lanes=0, right_lanes=1)
@@ -1708,13 +1720,19 @@ class TestBuilderDirectJunction:
         creator.add_connection(main, straight)
         creator.add_connection(main, ramp, -2, -1)
 
-        factories = RoadBuilder({"1": main, "2": straight, "3": ramp}).create_road_adjusters()
-        pairs = {
-            (f.main.id, f.pre.id if f.pre else None, f.suc.id if f.suc else None)
+        factories = RoadBuilder({"1": main, "2": straight, "3": ramp}).create_factories()
+        assert [f.main for f in factories] == [main, straight, ramp]
+        assert factories[0].suc_junction_neighbors == [straight, ramp]
+        pairs = [
+            (
+                a.main_road.id,
+                a.predecessor.id if a.predecessor else None,
+                a.successor.id if a.successor else None,
+            )
             for f in factories
-        }
-        assert pairs == {(1, None, 2), (1, None, 3), (2, 1, None), (3, 1, None)}
-        assert len(factories) == 4
+            for a in f.create_road_adjusters()
+        ]
+        assert pairs == [(1, None, 2), (1, None, 3), (2, 1, None), (3, 1, None)]
 
     def test_direct_and_road_links_on_the_same_road(self):
         """a road with a normal predecessor and a direct junction after its end"""
@@ -1733,8 +1751,8 @@ class TestBuilderDirectJunction:
         np.testing.assert_allclose(suc.planview.get_start_point(), main.planview.get_end_point(), atol=1e-9)
 
     def test_adjustable_planview_with_direct_neighbor(self):
-        """an AdjustablePlanview gets one factory holding the roads reached
-        through the junction; its neighbour's own direct factory is kept and
+        """an AdjustablePlanview gets one adjuster holding the roads reached
+        through the junction; its neighbour's own direct adjuster is kept and
         skips it until it is created"""
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=1, right_lanes=1)
         main = xodr.create_road(xodr.AdjustablePlanview(), 1, left_lanes=1, right_lanes=1)
@@ -1744,14 +1762,14 @@ class TestBuilderDirectJunction:
         main.add_successor(xodr.ElementType.junction, 200)
         neighbor.add_predecessor(xodr.ElementType.junction, 200)
         xodr.DirectJunctionCreator(200, "direct").add_connection(main, neighbor)
-        factories = RoadBuilder({"0": pre, "1": main, "2": neighbor}).create_road_adjusters()
+        factories = RoadBuilder({"0": pre, "1": main, "2": neighbor}).create_factories()
         adjustable = [f for f in factories if f.main is main]
         assert len(adjustable) == 1
         assert adjustable[0].pre is pre
         assert adjustable[0].suc_junction_neighbors == [neighbor]
-        assert [(f.main.id, f.pre.id) for f in factories if f.main is neighbor] == [(2, 1)]
-        for f in factories:
-            f.create_road_adjuster()
+        assert [len(f.create_road_adjusters()) for f in factories] == [1, 1, 1]
+        (neighbor_adjuster,) = [f for f in factories if f.main is neighbor][0].create_road_adjusters()
+        assert neighbor_adjuster.predecessor is main
 
     @pytest.mark.parametrize("fixed", ["1", "2", "3", "4"])
     @pytest.mark.parametrize("flip", list(itertools.product([False, True], repeat=2)))
@@ -1951,10 +1969,10 @@ class TestAdjustablePlanviewJunction:
         neighbor.add_predecessor(xodr.ElementType.junction, 200)
         main.succ_direct_junction[2] = 0
         neighbor.pred_direct_junction[1] = 0
-        factory = RoadBuilder({"0": pre, "1": main, "2": neighbor}).create_road_adjusters()[1]
+        factory = RoadBuilder({"0": pre, "1": main, "2": neighbor}).create_factories()[1]
         assert factory.main is main
         with pytest.raises(xodr.UndefinedRoadNetwork):
-            factory.create_road_adjuster()
+            factory.create_road_adjusters()[0]
 
     def test_nothing_connected_through_the_junction(self):
         pre = xodr.create_road(xodr.Line(10), 0)
@@ -1962,9 +1980,9 @@ class TestAdjustablePlanviewJunction:
         pre.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
         main.add_predecessor(xodr.ElementType.road, 0, xodr.ContactPoint.end)
         main.add_successor(xodr.ElementType.junction, 200)
-        factories = RoadBuilder({"0": pre, "1": main}).create_road_adjusters()
+        factories = RoadBuilder({"0": pre, "1": main}).create_factories()
         with pytest.raises(xodr.UndefinedRoadNetwork, match="junction 200"):
-            [f.create_road_adjuster() for f in factories]
+            [a for f in factories for a in f.create_road_adjusters()]
 
 
 _SIDES = ["predecessor", "successor"]
@@ -1988,7 +2006,7 @@ def _side_at(contact_point):
 
 
 def _create_all(roads):
-    return [f.create_road_adjuster() for f in RoadBuilder(roads).create_road_adjusters()]
+    return [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
 
 
 class TestConnectionSanityCheck:

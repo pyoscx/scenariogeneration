@@ -116,9 +116,11 @@ __NOTE:__ All roads has to be fixed (using *adjust_roads_and_lanes*) before the 
 ### Automatic creation of elevations
 If some roads has a defined elevation or superelevation profile, the rest can be automaically be calculated based on the ones that have an elevation. This is done by first calculating superelevation and after that elevations (since superelevations might give rise to elevations). This is enabled by the method *adjust_elevations*.
 
-__NOTE:__ This functionality tries to fit elevations if the neighboring roads have elevations, if only one has, it will copy it. This means that depending on the road network the solution is dependent on the order roads are added.
+__NOTE:__ All roads has to be fixed (using *adjust_roads_and_lanes*) before the elevations can be adjusted.
 
-__NOTE:__ For common junctions it will try to create elevations, however this will yeild very strange crossings, so please set the elevation in your crossings beforehand. (This is solved in OpenDRIVE 1.8 but not implemented in scenariogeneration)
+A road with elevations on both sides gets a profile fitted to both (matching height and slope); a road with an elevation on one side only continues that side (a straight line for elevation, a constant for superelevation). Normal roads are adjusted before the connecting roads of common junctions, so connecting roads are fitted between their incoming roads, and lateral offsets in junctions are taken into account. Roads that already have an elevation or superelevation keep it. A warning is given for roads that could not be adjusted, and for roads whose profile cannot match all their neighbors (e.g. a road with two neighbors on the same side that already have different elevations).
+
+__NOTE:__ For common junctions the result is still an approximation, a connecting road only follows its own reference line, so please set the elevation in your crossings beforehand if the crossing roads are not flat. (This is solved in OpenDRIVE 1.8 but not implemented in scenariogeneration)
 
 An example of elevation automation can be seen in [super_elevation_automation_example](exampels/xodr/super_elevation_automation_example.html)
 
