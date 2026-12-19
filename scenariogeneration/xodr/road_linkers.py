@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Optional
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Optional, Union
 from warnings import warn
 
 import numpy as np
 import pyclothoids as pcloth
 
-from scenariogeneration.xodr.enumerations import ContactPoint, ElementType
+from scenariogeneration.xodr.enumerations import (
+    ContactPoint,
+    ElementType,
+    RoadMarkType,
+)
 from scenariogeneration.xodr.exceptions import (
     MixingDrivingDirection,
     UndefinedRoadNetwork,
@@ -18,7 +23,14 @@ from scenariogeneration.xodr.geometry import (
     Spiral,
 )
 from scenariogeneration.xodr.lane_def import LaneDef, create_lanes_merge_split
-from scenariogeneration.xodr.lane import Lane
+from scenariogeneration.xodr.lane import (
+    ExplicitRoadLine,
+    Lane,
+    Lanes,
+    LaneSection,
+    RoadLine,
+    RoadMark,
+)
 
 if TYPE_CHECKING:
     # only for type hints: opendrive imports this module
@@ -32,38 +44,365 @@ def wrap_pi(angle):
     return angle % (2 * np.pi)
 
 
-def _lanesection_local_s(road: Road, lanesection: int) -> float:
-    """The s-value, relative to the start of the lane section, at the end of
-    the
-    road the lane section belongs to.
+# ---------------------------------------------------------------- data types
+# Small value types passed between the classes below, instead of tuples.
 
-    Parameters
+
+@dataclass(frozen=True)
+class Pose:
+    """A position and a heading, as PlanView.set_start_point takes them.
+
+    Attributes
+    ----------
+    x, y : float
+        the position
+    h : float
+        the heading
+    """
+
+    x: float
+    y: float
+    h: float
+
+    @classmethod
+    def of(cls, road: Road, at_end: bool) -> Pose:
+        """The start or end point of a placed road"""
+        planview = road.planview
+        point = (
+            planview.get_end_point() if at_end else planview.get_start_point()
+        )
+        return cls(*point)
+
+    def turned(self, angle: float) -> Pose:
+        """The same position with the heading turned by angle"""
+        return Pose(self.x, self.y, wrap_pi(self.h + angle))
+
+    def shifted(self, t: float) -> Pose:
+        """Moved t to the left, perpendicular to the heading"""
+        return Pose(
+            self.x - t * np.sin(self.h), self.y + t * np.cos(self.h), self.h
+        )
+
+    def along(self, other: Pose) -> float:
+        """How far other is ahead of this pose, along its heading"""
+        return (other.x - self.x) * np.cos(self.h) + (
+            other.y - self.y
+        ) * np.sin(self.h)
+
+    def lateral(self, other: Pose) -> float:
+        """How far other is to the left of this pose (t)"""
+        return -(other.x - self.x) * np.sin(self.h) + (
+            other.y - self.y
+        ) * np.cos(self.h)
+
+
+@dataclass(frozen=True)
+class Contact:
+    """One end of a road, where it meets another road.
+
+    Attributes
     ----------
     road : Road
         the road
-    lanesection : int
-        0 (start of the road) or -1 (end of the road)
-
-    Returns
-    -------
-    float
-        0 at the start of the road, otherwise the distance from the start of
-        the last lane section to the end of the road. For a road with an
-        AdjustablePlanview that is not created yet, the length of its
-        placeholder lanes is used.
+    at_end : bool
+        True for the end of the road, False for its start
     """
-    if lanesection == 0:
-        return 0.0
-    if isinstance(road.planview, AdjustablePlanview):
-        # not created yet: use the placeholder lanes and the length they were
-        # built with (the widths at the end of the road are the same once the
-        # road is created). Unknown length: use the start of the lane section.
-        length = road.planview._lanes_length
-        if length is None:
-            return 0.0
-    else:
-        length = road.planview.get_total_length()
-    return length - road.lanes.lanesections[lanesection].s
+
+    road: Road
+    at_end: bool
+
+    @property
+    def s(self) -> float:
+        """The s of the contact point along the road"""
+        return self.road.planview.get_total_length() if self.at_end else 0.0
+
+    @property
+    def lanesection_index(self) -> int:
+        """The index of the lane section at this end"""
+        return len(self.road.lanes.lanesections) - 1 if self.at_end else 0
+
+    def pose(self) -> Pose:
+        """The pose of the contact point (the road must be placed)"""
+        return Pose.of(self.road, self.at_end)
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A profile (elevation or superelevation) at one point of a road.
+
+    Attributes
+    ----------
+    value : float
+        the value
+    slope : float
+        its derivative along the road's s
+    """
+
+    value: float
+    slope: float
+
+
+@dataclass(frozen=True)
+class LaneBoundary:
+    """The boundary a lane's roadmark is on: the reference line (plus the
+    lane offset) for the center lane, the outer edge for the others.
+
+    Attributes
+    ----------
+    lane : Lane
+        the lane
+    position : float or np.ndarray
+        its lateral position t, or its world position (x, y)
+    """
+
+    lane: Lane
+    position: Union[float, np.ndarray]
+
+    def meets(self, other: LaneBoundary) -> bool:
+        """True if the two boundaries are at the same place"""
+        return (
+            np.linalg.norm(np.subtract(self.position, other.position))
+            < _RoadmarkJoint.TOLERANCE
+        )
+
+
+@dataclass(frozen=True)
+class ContinuedLine:
+    """A broken line that continues a broken line on the other side of a
+    joint.
+
+    Attributes
+    ----------
+    lane : Lane
+        the lane the line belongs to
+    line : RoadLine
+        the line
+    value : float
+        the other line's value at the joint: its soffset if it touches the
+        joint with its start, its remainder if with its end
+    """
+
+    lane: Lane
+    line: RoadLine
+    value: float
+
+
+# ----------------------------------------------------------------- roadmarks
+# A broken line has one free parameter: where its pattern starts (soffset at
+# the start of its lane section, _remainder at the end). Two broken lines
+# continue each other at a joint if they lie on lane boundaries at the same
+# place, at the same toffset, have the same length and space, and their gaps
+# add up to one space there. Lane data only stores the lines; everything
+# that decides what continues what lives here.
+
+
+class _RoadmarkJoint:
+    """Pairs the broken lines on the two sides of a joint: between two lane
+    sections of a road, or between two roads.
+
+    Parameters
+    ----------
+    target : list[LaneBoundary]
+        the boundaries of the side being adjusted
+    target_from_end : bool
+        the target side touches the joint with its end
+    source : list[LaneBoundary]
+        the boundaries of the side it continues
+    source_from_end : bool
+        the source side touches the joint with its end
+    preferred : dict[int, int], optional
+        target lane id -> source lane id to try first, where boundaries are
+        at the same place (lanes of zero width)
+    """
+
+    BROKEN_MARK_TYPES = (
+        RoadMarkType.broken,
+        RoadMarkType.broken_broken,
+        RoadMarkType.solid_broken,
+        RoadMarkType.broken_solid,
+    )
+
+    # two lane boundaries closer than this (m) at a joint continue each other
+    TOLERANCE = 1e-3
+
+    def __init__(
+        self,
+        target: list[LaneBoundary],
+        target_from_end: bool,
+        source: list[LaneBoundary],
+        source_from_end: bool,
+        preferred: Optional[dict[int, int]] = None,
+    ):
+        self.target = target
+        self.target_from_end = target_from_end
+        self.source = source
+        self.source_from_end = source_from_end
+        self.preferred = preferred or {}
+
+    @classmethod
+    def between_lanesections(
+        cls, lanes: Lanes, index: int, previous: int, s: float
+    ) -> _RoadmarkJoint:
+        """The joint at s where lane section index continues previous (the
+        one before it, or after it when adjusting from the end)"""
+        from_end = previous > index
+        preferred = {}
+        for lane in lanes.lanesections[index].leftlanes + (
+            lanes.lanesections[index].rightlanes
+        ):
+            linked = lane.get_linked_lane_id(
+                "successor" if from_end else "predecessor"
+            )
+            if linked is not None:
+                preferred[lane.lane_id] = int(linked)
+        return cls(
+            cls.lane_boundaries(lanes, index, s),
+            from_end,
+            cls.lane_boundaries(lanes, previous, s),
+            not from_end,
+            preferred,
+        )
+
+    @classmethod
+    def between_roads(cls, target: Contact, source: Contact) -> _RoadmarkJoint:
+        """The joint where an end of one road (target) meets an end of
+        another (source)"""
+        return cls(
+            cls.road_end_boundaries(target),
+            target.at_end,
+            cls.road_end_boundaries(source),
+            source.at_end,
+        )
+
+    def continued_lines(self) -> list[ContinuedLine]:
+        """Every broken line of the target side that continues a line of the
+        source side, with the source line's value at the joint"""
+        # with both ends at the joint, t points the other way
+        flipped = self.target_from_end == self.source_from_end
+        found = []
+        for boundary in self.target:
+            lines = self.broken_lines(boundary.lane)
+            if not lines:
+                continue
+            preferred = self.preferred.get(
+                boundary.lane.lane_id, boundary.lane.lane_id
+            )
+            candidates = sorted(
+                (other.lane for other in self.source if boundary.meets(other)),
+                key=lambda other_lane: other_lane.lane_id != preferred,
+            )
+            for line in lines:
+                for other_lane in candidates:
+                    other = next(
+                        (
+                            other
+                            for other in self.broken_lines(other_lane)
+                            if abs(
+                                (-other.toffset if flipped else other.toffset)
+                                - line.toffset
+                            )
+                            < self.TOLERANCE
+                            and self.same_pattern(line, other)
+                        ),
+                        None,
+                    )
+                    if other is not None:
+                        value = (
+                            other._remainder
+                            if self.source_from_end
+                            else other.soffset
+                        )
+                        found.append(ContinuedLine(boundary.lane, line, value))
+                        break
+        return found
+
+    @staticmethod
+    def broken_lines(lane: Lane) -> list[RoadLine]:
+        """The broken lines of a lane's roadmark that can be continued.
+
+        A lane qualifies if it has exactly one roadmark, of a type with a
+        broken line (broken, broken_broken, solid_broken, broken_solid). Only
+        its lines with a length and a space are returned, so the solid line
+        of solid_broken is left alone.
+        """
+        if len(lane.roadmark) != 1:
+            return []
+        roadmark = lane.roadmark[0]
+        if roadmark.marking_type not in _RoadmarkJoint.BROKEN_MARK_TYPES:
+            return []
+        return [
+            line
+            for line in roadmark._line
+            if line.length > 0 and line.space > 0
+        ]
+
+    @staticmethod
+    def same_pattern(line: RoadLine, other: RoadLine) -> bool:
+        """True if two broken lines have the same length and space"""
+        return (
+            abs(line.length - other.length) < 1e-9
+            and abs(line.space - other.space) < 1e-9
+        )
+
+    @staticmethod
+    def continued_offset(line: RoadLine, value: float) -> float:
+        """The value (soffset at a start, remainder at an end) line gets to
+        continue a line with the same pattern that has value at the joint.
+
+        The two add up to one space. The result is in (-length, space]: a
+        negative offset means the line starts with the end of a mark (see
+        RoadmarkRoadAdjuster._add_partial_marks).
+        """
+        period = line.space + line.length
+        offset = (line.space - value) % period
+        if offset > line.space + 1e-9:
+            offset -= period
+        return offset
+
+    @staticmethod
+    def pattern_shift(
+        line: RoadLine, value: float, other_value: float
+    ) -> float:
+        """How far two lines with the same pattern are from continuing each
+        other at a joint (0 if they do), given both their values there;
+        between 0 and half a period"""
+        period = line.space + line.length
+        difference = (value + other_value - line.space) % period
+        return min(difference, period - difference)
+
+    @staticmethod
+    def lane_boundaries(
+        lanes: Lanes, index: int, s: float
+    ) -> list[LaneBoundary]:
+        """The boundary of every lane of a lane section at s along the road,
+        as lateral positions (t)"""
+        lanesection = lanes.lanesections[index]
+        center = lanes.eval_laneoffset_at_s(s)
+        boundaries = [LaneBoundary(lanesection.centerlane, center)]
+        for side, sign in (
+            (lanesection.leftlanes, 1),
+            (lanesection.rightlanes, -1),
+        ):
+            t = center
+            for lane in sorted(side, key=lambda lane: abs(lane.lane_id)):
+                t += sign * lane.get_width(s - lanesection.s)
+                boundaries.append(LaneBoundary(lane, t))
+        return boundaries
+
+    @staticmethod
+    def road_end_boundaries(contact: Contact) -> list[LaneBoundary]:
+        """The boundaries of the lane section at one end of a placed road, as
+        world positions"""
+        pose = contact.pose()
+        boundaries = []
+        for boundary in _RoadmarkJoint.lane_boundaries(
+            contact.road.lanes, contact.lanesection_index, contact.s
+        ):
+            point = pose.shifted(boundary.position)
+            boundaries.append(
+                LaneBoundary(boundary.lane, np.array([point.x, point.y]))
+            )
+        return boundaries
 
 
 class _OffsetCalculator(ABC):
@@ -180,6 +519,40 @@ class _OffsetCalculator(ABC):
         """
         ...
 
+    @staticmethod
+    def _lanesection_local_s(road: Road, lanesection: int) -> float:
+        """The s-value, relative to the start of the lane section, at the end of
+        the
+        road the lane section belongs to.
+
+        Parameters
+        ----------
+        road : Road
+            the road
+        lanesection : int
+            0 (start of the road) or -1 (end of the road)
+
+        Returns
+        -------
+        float
+            0 at the start of the road, otherwise the distance from the start of
+            the last lane section to the end of the road. For a road with an
+            AdjustablePlanview that is not created yet, the length of its
+            placeholder lanes is used.
+        """
+        if lanesection == 0:
+            return 0.0
+        if isinstance(road.planview, AdjustablePlanview):
+            # not created yet: use the placeholder lanes and the length they were
+            # built with (the widths at the end of the road are the same once the
+            # road is created). Unknown length: use the start of the lane section.
+            length = road.planview._lanes_length
+            if length is None:
+                return 0.0
+        else:
+            length = road.planview.get_total_length()
+        return length - road.lanes.lanesections[lanesection].s
+
 
 class _OffsetCalculatorCommonJunciton(_OffsetCalculator):
     """Calculates offsets for a common junction
@@ -215,7 +588,7 @@ class _OffsetCalculatorCommonJunciton(_OffsetCalculator):
                 self.neighbor_road.lanes.lanesections[self._lanesection],
                 self.possitive_offset_lanes,
             )
-        s = _lanesection_local_s(self.neighbor_road, self._lanesection)
+        s = self._lanesection_local_s(self.neighbor_road, self._lanesection)
         return self._calc_offset_width(lanes[0 : abs(offset)], s, sgn)
 
 
@@ -318,7 +691,7 @@ class _OffsetCalculatorDirectJunciton(_OffsetCalculator):
                 self.neighbor_road,
                 self._neighbor_lanesection,
             )
-        s = _lanesection_local_s(road, lanesection)
+        s = self._lanesection_local_s(road, lanesection)
         negative = sign > 0 if self._lanesection == 0 else sign < 0
         return self._calc_offset_width(lanes[0 : abs(offset)], s, negative)
 
@@ -337,8 +710,6 @@ class _ConnectionAdjuster:
     def __init__(self, main_road: Road, neighbor: Road):
         self.main_road = main_road
         self.neighbor = neighbor
-        self.neighbor_point = None
-        self.main_point = None
         self.main_from_end = None
         self.neighbor_from_end = None
         self.main_dir_change = None
@@ -346,51 +717,55 @@ class _ConnectionAdjuster:
         self._offset_calc = None
         self._offset_def_sign = 1
 
-    def main_pose_from_neighbor(self) -> tuple[float, float, float]:
-        """The pose the main road gets from its neighbor, as passed to
-        PlanView.set_start_point: with main_from_end the point is the main
-        road's end point and the heading points back along the road."""
-        x, y, h = getattr(self.neighbor.planview, self.neighbor_point)()
-        offset_width = self._offset_calc.calc_lane_offset_for_neighbor()
-        h = wrap_pi(h - self.main_dir_change)
-        # offset perpendicular to the heading: sign*(-sin(h), cos(h))
-        x = -self._offset_def_sign * offset_width * np.sin(h) + x
-        y = self._offset_def_sign * offset_width * np.cos(h) + y
-        return x, y, h
+    def _contact(self, of_main: bool) -> Contact:
+        """Where the main road (or the neighbor) touches the joint"""
+        if of_main:
+            return Contact(self.main_road, self.main_from_end)
+        return Contact(self.neighbor, self.neighbor_from_end)
 
-    def neighbor_pose_from_main(self) -> tuple[float, float, float]:
-        """The pose the neighbor gets from the main road, as passed to
-        PlanView.set_start_point: with neighbor_from_end the point is the
-        neighbor's end point and the heading points back along the road."""
-        x, y, h = getattr(self.main_road.planview, self.main_point)()
-        offset_width = self._offset_calc.calc_lane_offset_for_neighbor()
-        h = wrap_pi(h - self.neighbor_dir_change)
-        # offset perpendicular to the heading: sign*(-sin(h), cos(h))
-        x = -self._offset_def_sign * offset_width * np.sin(h) + x
-        y = self._offset_def_sign * offset_width * np.cos(h) + y
-        return x, y, h
+    def _pose_from(self, target_is_main: bool) -> Pose:
+        """The pose the target road gets from the other road, as passed to
+        PlanView.set_start_point: when the target touches the joint with its
+        end, the point is its end point and the heading points back along
+        the road."""
+        source = self._contact(not target_is_main)
+        dir_change = (
+            self.main_dir_change
+            if target_is_main
+            else self.neighbor_dir_change
+        )
+        return (
+            source.pose()
+            .turned(-dir_change)
+            .shifted(
+                self._offset_def_sign
+                * self._offset_calc.calc_lane_offset_for_neighbor()
+            )
+        )
+
+    def main_pose_from_neighbor(self) -> Pose:
+        """The pose the main road gets from its neighbor (see _pose_from)"""
+        return self._pose_from(True)
+
+    def neighbor_pose_from_main(self) -> Pose:
+        """The pose the neighbor gets from the main road (see _pose_from)"""
+        return self._pose_from(False)
 
     def adjust_main_from_neighbor(self):
         """Adjust the main road based on it's neighbor"""
-        self.main_road.planview.set_start_point(
-            *self.main_pose_from_neighbor()
-        )
+        pose = self.main_pose_from_neighbor()
+        self.main_road.planview.set_start_point(pose.x, pose.y, pose.h)
         self.main_road.planview.adjust_geometries(self.main_from_end)
 
     def adjust_neighbor(self):
         """Adjust the neighbor road based on the main road"""
-        self.neighbor.planview.set_start_point(*self.neighbor_pose_from_main())
+        pose = self.neighbor_pose_from_main()
+        self.neighbor.planview.set_start_point(pose.x, pose.y, pose.h)
         self.neighbor.planview.adjust_geometries(self.neighbor_from_end)
 
     # ---- profiles (superelevation and elevation)
     # The roads are placed already, so the lateral offset between them is
     # taken from the geometry instead of from the lane offsets.
-
-    def _contact(self, of_main: bool) -> tuple[Road, bool]:
-        """(road, touches with its end) for the main road or the neighbor"""
-        if of_main:
-            return self.main_road, self.main_from_end
-        return self.neighbor, self.neighbor_from_end
 
     def lateral_offset(self, target_is_main: bool) -> float:
         """The lateral position (t) of the target road's contact point in the
@@ -407,57 +782,51 @@ class _ConnectionAdjuster:
         float
             t, positive to the left of the other road's reference line
         """
-        target_point = (
-            self.main_point if target_is_main else self.neighbor_point
-        )
-        source_road, _ = self._contact(not target_is_main)
-        source_point = (
-            self.neighbor_point if target_is_main else self.main_point
-        )
-        target_road, _ = self._contact(target_is_main)
-        tx, ty, _ = getattr(target_road.planview, target_point)()
-        sx, sy, sh = getattr(source_road.planview, source_point)()
-        dx, dy = tx - sx, ty - sy
-        along = dx * np.cos(sh) + dy * np.sin(sh)
+        target = self._contact(target_is_main)
+        source = self._contact(not target_is_main)
+        source_pose = source.pose()
+        target_pose = target.pose()
+        along = source_pose.along(target_pose)
         if abs(along) > 1e-3:
             warn(
-                f"Road {target_road.id} and road {source_road.id} do not "
+                f"Road {target.road.id} and road {source.road.id} do not "
                 f"touch (the contact points are {along:.3f} m apart along "
                 "the road), the profiles may not match."
             )
-        return -dx * np.sin(sh) + dy * np.cos(sh)
+        return source_pose.lateral(target_pose)
 
-    def _profile_from(
-        self, target_is_main: bool, domain: str
-    ) -> tuple[float, float]:
-        source, source_from_end = self._contact(not target_is_main)
-        s = source.planview.get_total_length() if source_from_end else 0.0
+    def _profile_from(self, target_is_main: bool, domain: str) -> Profile:
+        source = self._contact(not target_is_main)
+        s = source.s
         # +1 when driving on from one road continues along the other's s
         sigma = 1 if self.main_from_end != self.neighbor_from_end else -1
-        lateral = source.lateralprofile
+        lateral = source.road.lateralprofile
         if lateral.superelevations:
             sup = lateral.eval_superelevation_at_s(s)
             dsup = lateral.eval_superelevation_derivative_at_s(s)
         else:
-            sup, dsup = 0.0, 0.0
+            sup = dsup = 0.0
         if domain == "superelevation":
             # the roll angle changes sign with the driving direction, its
             # rate of change along the road does not
-            return sigma * sup, dsup
+            return Profile(sigma * sup, dsup)
         if domain == "elevation":
             # the lanes keep their widths in the plane and the tilted
             # surface is projected along z (as esmini does), so a point t
             # from the reference line is t*tan(superelevation) higher
             t = self.lateral_offset(target_is_main)
-            elevation = source.elevationprofile
-            value = elevation.eval_at_s(s) + t * np.tan(sup)
-            slope = sigma * (
-                elevation.eval_derivative_at_s(s) + t * dsup / np.cos(sup) ** 2
+            elevation = source.road.elevationprofile
+            return Profile(
+                elevation.eval_at_s(s) + t * np.tan(sup),
+                sigma
+                * (
+                    elevation.eval_derivative_at_s(s)
+                    + t * dsup / np.cos(sup) ** 2
+                ),
             )
-            return value, slope
         raise ValueError(f"No profile for domain {domain}.")
 
-    def main_profile_from_neighbor(self, domain: str) -> tuple[float, float]:
+    def main_profile_from_neighbor(self, domain: str) -> Profile:
         """The main road's profile at its contact point, from the neighbor.
 
         Parameters
@@ -467,15 +836,30 @@ class _ConnectionAdjuster:
 
         Returns
         -------
-        tuple[float, float]
+        Profile
             the value and the slope along the main road's s
         """
         return self._profile_from(True, domain)
 
-    def neighbor_profile_from_main(self, domain: str) -> tuple[float, float]:
+    def neighbor_profile_from_main(self, domain: str) -> Profile:
         """The neighbor's profile at its contact point, from the main road
         (see main_profile_from_neighbor)"""
         return self._profile_from(False, domain)
+
+    # ---- roadmarks
+
+    def main_roadmarks_from_neighbor(self) -> list[ContinuedLine]:
+        """The broken lines of the main road that continue a broken line of
+        the neighbor at the joint"""
+        return _RoadmarkJoint.between_roads(
+            self._contact(True), self._contact(False)
+        ).continued_lines()
+
+    def neighbor_roadmarks_from_main(self) -> list[ContinuedLine]:
+        """The same as main_roadmarks_from_neighbor, for the neighbor"""
+        return _RoadmarkJoint.between_roads(
+            self._contact(False), self._contact(True)
+        ).continued_lines()
 
 
 class _AdjustableData:
@@ -494,32 +878,19 @@ class _AdjustableData:
     def __init__(self, main_road: Road, neighbor_road: Road):
         self.main_road = main_road
         self.neighbor_road = neighbor_road
-        self._x = None
-        self._y = None
-        self._h = None
+        self._pose = None
         self._left_lanes = None
         self._right_lanes = None
         self._center_roadmark = None
 
     def _setup(self): ...
     @property
-    def x(self) -> float:
-
-        if self._x is None:
+    def pose(self) -> Pose:
+        """Where the AdjustablePlanview starts (or ends) at this connection,
+        as passed to PlanView.set_start_point"""
+        if self._pose is None:
             self._setup()
-        return self._x
-
-    @property
-    def y(self) -> float:
-        if self._y is None:
-            self._setup()
-        return self._y
-
-    @property
-    def h(self) -> float:
-        if self._h is None:
-            self._setup()
-        return self._h
+        return self._pose
 
     @property
     def left_lanes(self) -> list[float]:
@@ -541,7 +912,9 @@ class _AdjustableData:
 
     def _get_s(self, lane_section) -> float:
         """s-value, relative to the lane section, where the neighbor joins"""
-        return _lanesection_local_s(self.neighbor_road, lane_section)
+        return _OffsetCalculator._lanesection_local_s(
+            self.neighbor_road, lane_section
+        )
 
     def _set_center_roadmark(self, lane_section):
         self._center_roadmark = self.neighbor_road.lanes.lanesections[
@@ -591,16 +964,16 @@ class _SideConnection:
     def neighbor_adjusted(self, domain: str) -> bool:
         return self.neighbor.is_adjusted(domain)
 
-    def pose_for_road(self) -> tuple[float, float, float]:
+    def pose_for_road(self) -> Pose:
         """The pose of the road at the connection, from the neighbor (see
         _ConnectionAdjuster.main_pose_from_neighbor)"""
         if self.road_is_main:
             return self.adjuster.main_pose_from_neighbor()
         return self.adjuster.neighbor_pose_from_main()
 
-    def profile_for_road(self, domain: str) -> tuple[float, float]:
-        """(value, slope) of the road's profile at the connection, from the
-        neighbor (see _ConnectionAdjuster.main_profile_from_neighbor)"""
+    def profile_for_road(self, domain: str) -> Profile:
+        """The road's profile at the connection, from the neighbor (see
+        _ConnectionAdjuster.main_profile_from_neighbor)"""
         if self.road_is_main:
             return self.adjuster.main_profile_from_neighbor(domain)
         return self.adjuster.neighbor_profile_from_main(domain)
@@ -609,6 +982,12 @@ class _SideConnection:
         """Lateral position of the road's contact point, in the neighbor's
         frame"""
         return self.adjuster.lateral_offset(target_is_main=self.road_is_main)
+
+    def roadmarks_for_road(self) -> list[ContinuedLine]:
+        """The road's broken lines that continue a line of the neighbor"""
+        if self.road_is_main:
+            return self.adjuster.main_roadmarks_from_neighbor()
+        return self.adjuster.neighbor_roadmarks_from_main()
 
 
 class RoadAdjuster:
@@ -709,21 +1088,19 @@ class AdjustableRoadAdjuster(RoadAdjuster):
         self.successor_data = successor_data
         self.predecessor = predecessor_data.neighbor_road
         self.successor = successor_data.neighbor_road
+        start = self.predecessor_data.pose
+        end = self.successor_data.pose
         clothoids = pcloth.SolveG2(
-            self.predecessor_data.x,
-            self.predecessor_data.y,
-            self.predecessor_data.h,
+            start.x,
+            start.y,
+            start.h,
             1 / 1000000000,
-            self.successor_data.x,
-            self.successor_data.y,
-            self.successor_data.h,
+            end.x,
+            end.y,
+            end.h,
             1 / 1000000000,
         )
-        pv = PlanView(
-            self.predecessor_data.x,
-            self.predecessor_data.y,
-            self.predecessor_data.h,
-        )
+        pv = PlanView(start.x, start.y, start.h)
 
         [
             pv.add_geometry(Spiral(x.KappaStart, x.KappaEnd, length=x.length))
@@ -940,10 +1317,15 @@ class ElevationRoadAdjuster(RoadAdjuster):
         self.predecessor_connections = predecessor_connections
         self.successor_connections = successor_connections
 
-    def _placed(self) -> tuple[Optional[_SideConnection], ...]:
-        return (
-            self._first_placed(self.predecessor_connections, self.domain),
-            self._first_placed(self.successor_connections, self.domain),
+    def _placed_neighbor(self, at_end: bool) -> Optional[_SideConnection]:
+        """The first adjusted neighbor at one end, None if there is none"""
+        return self._first_placed(
+            (
+                self.successor_connections
+                if at_end
+                else self.predecessor_connections
+            ),
+            self.domain,
         )
 
     def priority(self) -> Optional[int]:
@@ -961,7 +1343,8 @@ class ElevationRoadAdjuster(RoadAdjuster):
         """
         if self.main_road.is_adjusted(self.domain):
             return None
-        pre, suc = self._placed()
+        pre = self._placed_neighbor(at_end=False)
+        suc = self._placed_neighbor(at_end=True)
         if pre is None and suc is None:
             return None
         both = pre is not None and suc is not None
@@ -979,11 +1362,12 @@ class ElevationRoadAdjuster(RoadAdjuster):
         """
         if self.priority() is None:
             return 0
-        pre, suc = self._placed()
+        pre = self._placed_neighbor(at_end=False)
+        suc = self._placed_neighbor(at_end=True)
         length = self.main_road.planview.get_total_length()
         if pre is not None and suc is not None:
-            v0, k0 = pre.profile_for_road(self.domain)
-            v1, k1 = suc.profile_for_road(self.domain)
+            start = pre.profile_for_road(self.domain)
+            end = suc.profile_for_road(self.domain)
             a, b, c, d = np.linalg.solve(
                 np.array(
                     [
@@ -993,7 +1377,7 @@ class ElevationRoadAdjuster(RoadAdjuster):
                         [0, 1, 2 * length, 3 * length**2],
                     ]
                 ),
-                np.array([v0, k0, v1, k1]),
+                np.array([start.value, start.slope, end.value, end.slope]),
             )
         else:
             if self.main_road.road_type != -1:
@@ -1004,29 +1388,31 @@ class ElevationRoadAdjuster(RoadAdjuster):
                     "junction roads."
                 )
             at_end = suc is not None
-            value, slope = (suc or pre).profile_for_road(self.domain)
+            profile = (suc or pre).profile_for_road(self.domain)
             c = d = 0.0
             if self.domain == "superelevation":
-                a, b = value, 0.0
+                a, b = profile.value, 0.0
             else:
-                b = slope
-                a = value - slope * length if at_end else value
+                b = profile.slope
+                a = profile.value - b * length if at_end else profile.value
         if self.domain == "superelevation":
             self.main_road.add_superelevation(0, a, b, c, d)
         else:
             self.main_road.add_elevation(0, a, b, c, d)
         return 1
 
-    def _own_profile(self, at_end: bool) -> tuple[float, float]:
-        s = self.main_road.planview.get_total_length() if at_end else 0.0
+    def _own_profile(self, at_end: bool) -> Profile:
+        s = Contact(self.main_road, at_end).s
         if self.domain == "superelevation":
             lateral = self.main_road.lateralprofile
-            return (
+            return Profile(
                 lateral.eval_superelevation_at_s(s),
                 lateral.eval_superelevation_derivative_at_s(s),
             )
         elevation = self.main_road.elevationprofile
-        return elevation.eval_at_s(s), elevation.eval_derivative_at_s(s)
+        return Profile(
+            elevation.eval_at_s(s), elevation.eval_derivative_at_s(s)
+        )
 
     def check(self, tolerance: float = 1e-6) -> list[str]:
         """Where the profile of the main road does not match an adjusted
@@ -1044,15 +1430,15 @@ class ElevationRoadAdjuster(RoadAdjuster):
             (False, self.predecessor_connections),
             (True, self.successor_connections),
         ):
-            own_value, own_slope = self._own_profile(at_end)
+            own = self._own_profile(at_end)
             for connection in connections:
                 if not connection.neighbor_adjusted(self.domain):
                     continue
-                value, slope = connection.profile_for_road(self.domain)
-                differences = [("value", own_value - value)]
+                other = connection.profile_for_road(self.domain)
+                differences = {"value": own.value - other.value}
                 if self.domain == "elevation":
-                    differences.append(("slope", own_slope - slope))
-                for name, difference in differences:
+                    differences["slope"] = own.slope - other.slope
+                for name, difference in differences.items():
                     if abs(difference) > tolerance:
                         problems.append(
                             f"The {self.domain} of road {self.main_road.id} "
@@ -1063,15 +1449,288 @@ class ElevationRoadAdjuster(RoadAdjuster):
         return problems
 
 
-def adjust_by_priority(adjusters: list[ElevationRoadAdjuster]) -> int:
-    """Adjust one road at a time, the one with the best (lowest) priority
-    first, ties in list order. Warns about profiles that do not match a
-    neighbor.
+class RoadmarkRoadAdjuster(RoadAdjuster):
+    """Adjusts the broken roadmarks of one road from its adjusted neighbors.
+
+    A broken line has one free parameter, where its pattern starts, so a road
+    can only continue its neighbors at one end. It continues the side with
+    an adjusted normal road if there is one (the predecessor side first);
+    the lines at the other end only match if the lengths happen to fit. A
+    road network without loops is adjusted from one side everywhere; in a
+    loop the last road closes it, and check() reports where it does not
+    match.
 
     Parameters
     ----------
-    adjusters : list[ElevationRoadAdjuster]
-        one adjuster per road
+    main_road : Road
+        the road to adjust
+    predecessor_connections : list[_SideConnection]
+        every neighbor at the start of main_road
+    successor_connections : list[_SideConnection]
+        every neighbor at the end of main_road
+    """
+
+    domain = "roadmarks"
+
+    def __init__(
+        self,
+        main_road: Road,
+        predecessor_connections: list[_SideConnection],
+        successor_connections: list[_SideConnection],
+    ):
+        super().__init__(
+            main_road,
+            (
+                predecessor_connections[0].neighbor
+                if predecessor_connections
+                else None
+            ),
+            (
+                successor_connections[0].neighbor
+                if successor_connections
+                else None
+            ),
+        )
+        self.predecessor_connections = predecessor_connections
+        self.successor_connections = successor_connections
+
+    def _adjusted_connections(self) -> list[_SideConnection]:
+        """Every neighbor (at either end) whose roadmarks are adjusted"""
+        return [
+            connection
+            for connection in (
+                self.predecessor_connections + self.successor_connections
+            )
+            if connection.neighbor_adjusted(self.domain)
+        ]
+
+    def priority(self) -> Optional[int]:
+        """How urgent adjusting this road is, lower first; None if it is
+        adjusted already or has no adjusted neighbor.
+
+        1. normal road next to an adjusted normal road
+        2. connecting road (common junction)
+        3. normal road only next to adjusted connecting roads (to cross a
+           junction)
+
+        So patterns break inside junctions rather than along roads.
+        """
+        if self.main_road.is_adjusted(self.domain):
+            return None
+        adjusted = self._adjusted_connections()
+        if not adjusted:
+            return None
+        if self.main_road.road_type != -1:
+            return 2
+        if any(c.neighbor.road_type == -1 for c in adjusted):
+            return 1
+        return 3
+
+    def adjust_roads(self) -> int:
+        """Continue the roadmarks from one end of the main road
+
+        Returns
+        -------
+        int
+            the number of roads that were adjusted
+        """
+        if self.main_road.is_adjusted(self.domain):
+            return 0
+        adjusted = self._adjusted_connections()
+        if not adjusted:
+            return 0
+        # continue from the side of an adjusted normal road if there is one
+        normal = [c for c in adjusted if c.neighbor.road_type == -1]
+        at_end = (normal or adjusted)[0].road_from_end
+        # every adjusted neighbor at that end can give lines, normal roads
+        # first (the first one wins for each line)
+        at_that_end = [c for c in adjusted if c.road_from_end == at_end]
+        at_that_end.sort(key=lambda c: c.neighbor.road_type != -1)
+        continued = [
+            line
+            for connection in at_that_end
+            for line in connection.roadmarks_for_road()
+        ]
+        self.adjust_lanes(
+            self.main_road.lanes,
+            self.main_road.planview.get_total_length(),
+            at_end,
+            continued,
+        )
+        return 1
+
+    def seed(self) -> int:
+        """Start the roadmarks of the main road without a neighbor: every
+        broken line starts with a line at the start of the road
+
+        Returns
+        -------
+        int
+            the number of roads that were adjusted
+        """
+        if self.main_road.is_adjusted(self.domain):
+            return 0
+        self.adjust_lanes(
+            self.main_road.lanes, self.main_road.planview.get_total_length()
+        )
+        return 1
+
+    def check(self, tolerance: float = 1e-6) -> list[str]:
+        """Where a broken line of the main road does not continue a line of
+        an adjusted neighbor with the same pattern
+
+        Returns
+        -------
+        list[str]
+            one message per neighbor, empty if everything matches
+        """
+        if not self.main_road.is_adjusted(self.domain):
+            return []
+        problems = []
+        for connection in self._adjusted_connections():
+            at_end = connection.road_from_end
+            worst = 0.0
+            for continued in connection.roadmarks_for_road():
+                line = continued.line
+                own_value = line._remainder if at_end else line.soffset
+                worst = max(
+                    worst,
+                    _RoadmarkJoint.pattern_shift(
+                        line, own_value, continued.value
+                    ),
+                )
+            if worst > tolerance:
+                problems.append(
+                    f"The broken roadmarks of road {self.main_road.id} do "
+                    f"not continue those of road {connection.neighbor.id} "
+                    f"at its {'end' if at_end else 'start'} (shifted up to "
+                    f"{worst:.3g} m): the roads form a loop, and roadmarks "
+                    "can only be continued from one end of a road."
+                )
+        return problems
+
+    @staticmethod
+    def _add_partial_marks(roadmark: RoadMark) -> None:
+        """Where a line starts or ends inside a mark, the part of the mark
+        that the repeated pattern does not draw is added as an
+        ExplicitRoadLine, and a negative soffset is moved one period
+        forward."""
+        for line in roadmark._line:
+            if line.soffset < 0:
+                roadmark.add_explicit_road_line(
+                    ExplicitRoadLine(
+                        line.width,
+                        line.length + line.soffset,
+                        line.toffset,
+                        0,
+                        line.rule,
+                    )
+                )
+                line.shift_soffset()
+            elif line.soffset > line.space:
+                roadmark.add_explicit_road_line(
+                    ExplicitRoadLine(
+                        line.width,
+                        line.soffset - line.space,
+                        line.toffset,
+                        0,
+                        line.rule,
+                    )
+                )
+
+    @staticmethod
+    def _lanesection_length(
+        lanes: Lanes, index: int, road_length: float
+    ) -> float:
+        """The length of a lane section"""
+        end = (
+            lanes.lanesections[index + 1].s
+            if index + 1 < len(lanes.lanesections)
+            else road_length
+        )
+        return end - lanes.lanesections[index].s
+
+    @staticmethod
+    def adjust_lanes(
+        lanes: Lanes,
+        road_length: float,
+        from_end: bool = False,
+        continued: Optional[list[ContinuedLine]] = None,
+    ) -> None:
+        """Adjust the broken roadmarks of all lane sections of a road,
+        starting at one end.
+
+        The lines of the first lane section continue the lines given in
+        continued; in the next lane sections a line continues the line of the
+        lane section before it on the same boundary (see _RoadmarkJoint).
+        Other lines start with a mark at the end they are adjusted from.
+
+        Parameters
+        ----------
+        lanes : Lanes
+            the lanes of the road
+        road_length : float
+            the length of the road
+        from_end : bool
+            adjust from the end of the road instead of from the start.
+            Default is False.
+        continued : list[ContinuedLine], optional
+            lines of the lane section at that end that continue a line of a
+            neighbor; if a line is given more than once, the first one is
+            used. Default is None (no neighbor).
+        """
+        lanes.roadmarks_adjusted = True
+        indices = list(range(len(lanes.lanesections)))
+        if from_end:
+            indices.reverse()
+        previous = None
+        for index in indices:
+            length = RoadmarkRoadAdjuster._lanesection_length(
+                lanes, index, road_length
+            )
+            if previous is not None:
+                s = lanes.lanesections[index].s + (length if from_end else 0)
+                continued = _RoadmarkJoint.between_lanesections(
+                    lanes, index, previous, s
+                ).continued_lines()
+            # the value each line continues, by line (RoadLine compares by
+            # value, so the dict is keyed by identity)
+            values = {}
+            for line in reversed(continued or []):
+                values[id(line.line)] = line.value
+            lanesection = lanes.lanesections[index]
+            for lane in (
+                [lanesection.centerlane]
+                + lanesection.leftlanes
+                + lanesection.rightlanes
+            ):
+                lines = _RoadmarkJoint.broken_lines(lane)
+                for line in lines:
+                    value = values.get(id(line))
+                    offset = (
+                        0
+                        if value is None
+                        else _RoadmarkJoint.continued_offset(line, value)
+                    )
+                    if from_end:
+                        line.adjust_soffset(length, remainder=offset)
+                    else:
+                        line.adjust_remainder(length, soffset=offset)
+                if lines:
+                    RoadmarkRoadAdjuster._add_partial_marks(lane.roadmark[0])
+            previous = index
+
+
+def adjust_by_priority(adjusters: list[RoadAdjuster]) -> int:
+    """Adjust one road at a time, the one with the best (lowest) priority
+    first, ties in list order. Warns about what does not match a neighbor
+    (check()).
+
+    Parameters
+    ----------
+    adjusters : list[RoadAdjuster]
+        one adjuster per road, with priority(), adjust_roads() and check()
+        (ElevationRoadAdjuster, RoadmarkRoadAdjuster)
 
     Returns
     -------
@@ -1100,8 +1759,6 @@ def adjust_by_priority(adjusters: list[ElevationRoadAdjuster]) -> int:
 class PrePreDirectAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_start_point"
-        self.main_point = "get_start_point"
         self.main_from_end = False
         self.neighbor_from_end = False
         self.main_dir_change = np.pi
@@ -1120,8 +1777,6 @@ class PrePreDirectAdjuster(_ConnectionAdjuster):
 class SucPreDirectAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_end_point"
-        self.main_point = "get_start_point"
         self.main_from_end = False
         self.neighbor_from_end = True
         self.main_dir_change = 0
@@ -1140,8 +1795,6 @@ class SucPreDirectAdjuster(_ConnectionAdjuster):
 class SucSucDirectAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_end_point"
-        self.main_point = "get_end_point"
         self.main_from_end = True
         self.neighbor_from_end = True
         self.main_dir_change = 0
@@ -1160,8 +1813,6 @@ class SucSucDirectAdjuster(_ConnectionAdjuster):
 class PreSucDirectAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_start_point"
-        self.main_point = "get_end_point"
         self.main_from_end = True
         self.neighbor_from_end = False
         self.main_dir_change = np.pi
@@ -1180,8 +1831,6 @@ class PreSucDirectAdjuster(_ConnectionAdjuster):
 class RoadSucAsSucAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_end_point"
-        self.main_point = "get_end_point"
         self.main_from_end = True
         self.neighbor_from_end = True
         self.main_dir_change = 0
@@ -1210,8 +1859,6 @@ class RoadSucAsSucAdjuster(_ConnectionAdjuster):
 class RoadSucAsPreAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_start_point"
-        self.main_point = "get_end_point"
         self.main_from_end = True
         self.neighbor_from_end = False
         self.main_dir_change = np.pi
@@ -1240,8 +1887,6 @@ class RoadSucAsPreAdjuster(_ConnectionAdjuster):
 class RoadPreAsPreAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_start_point"
-        self.main_point = "get_start_point"
         self.main_from_end = False
         self.neighbor_from_end = False
         self.main_dir_change = np.pi
@@ -1270,8 +1915,6 @@ class RoadPreAsPreAdjuster(_ConnectionAdjuster):
 class RoadPreAsSucAdjuster(_ConnectionAdjuster):
     def __init__(self, main_road: Road, neighbor: Road):
         super().__init__(main_road, neighbor)
-        self.neighbor_point = "get_end_point"
-        self.main_point = "get_start_point"
         self.main_from_end = False
         self.neighbor_from_end = True
         self.main_dir_change = 0
@@ -1299,7 +1942,7 @@ class RoadPreAsSucAdjuster(_ConnectionAdjuster):
 
 class AdjustablePreAsSucData(_AdjustableData):
     def _setup(self):
-        self._x, self._y, self._h = self.neighbor_road.planview.get_end_point()
+        self._pose = Pose.of(self.neighbor_road, at_end=True)
         start_lane_section = -1
         self._left_lanes = [
             ll.get_width(self._get_s(start_lane_section))
@@ -1318,11 +1961,9 @@ class AdjustablePreAsSucData(_AdjustableData):
 
 class AdjustablePreAsPreData(_AdjustableData):
     def _setup(self):
-        self._x, self._y, self._h = (
-            self.neighbor_road.planview.get_start_point()
-        )
+        pose = Pose.of(self.neighbor_road, at_end=False)
+        self._pose = Pose(pose.x, pose.y, pose.h - np.pi)
         start_lane_section = 0
-        self._h = self._h - np.pi
 
         self._right_lanes = [
             ll.get_width(self._get_s(start_lane_section))
@@ -1341,9 +1982,9 @@ class AdjustablePreAsPreData(_AdjustableData):
 
 class AdjustableSucAsSucData(_AdjustableData):
     def _setup(self):
-        self._x, self._y, self._h = self.neighbor_road.planview.get_end_point()
+        pose = Pose.of(self.neighbor_road, at_end=True)
+        self._pose = Pose(pose.x, pose.y, pose.h - np.pi)
         end_lane_section = -1
-        self._h = self._h - np.pi
 
         self._right_lanes = [
             ll.get_width(self._get_s(end_lane_section))
@@ -1362,9 +2003,7 @@ class AdjustableSucAsSucData(_AdjustableData):
 
 class AdjustableSucAsPreData(_AdjustableData):
     def _setup(self):
-        self._x, self._y, self._h = (
-            self.neighbor_road.planview.get_start_point()
-        )
+        self._pose = Pose.of(self.neighbor_road, at_end=False)
         end_lane_section = 0
 
         self._left_lanes = [
@@ -1414,7 +2053,7 @@ class AdjustableJunctionData(_AdjustableData):
         self._at_end = at_end
 
     def _setup(self):
-        x, y, h = self._connection.pose_for_road()
+        pose = self._connection.pose_for_road()
         from_end = self._connection.road_from_end
         if from_end != self._at_end:
             raise UndefinedRoadNetwork(
@@ -1425,8 +2064,8 @@ class AdjustableJunctionData(_AdjustableData):
         if from_end:
             # set_start_point convention: the heading points back along the
             # road
-            h = wrap_pi(h + np.pi)
-        self._x, self._y, self._h = x, y, h
+            pose = pose.turned(np.pi)
+        self._pose = pose
         self._left_lanes = []
         self._right_lanes = []
 
@@ -1438,6 +2077,7 @@ class BaseAdjusterFactory:
     - create_road_adjusters: place the road (its geometry)
     - create_superelevation_adjusters: its superelevation profile
     - create_elevation_adjusters: its elevation profile
+    - create_roadmark_adjusters: its broken roadmarks
 
     Parameters
     ----------
@@ -1523,6 +2163,17 @@ class BaseAdjusterFactory:
     def create_elevation_adjusters(self) -> list[RoadAdjuster]:
         """The adjuster for the elevation of main"""
         return [self._create_profile_adjuster("elevation")]
+
+    def create_roadmark_adjusters(self) -> list[RoadAdjuster]:
+        """The adjuster for the broken roadmarks of main, with every
+        neighbor (like the profiles)"""
+        return [
+            RoadmarkRoadAdjuster(
+                self.main,
+                self._side_connections(at_end=False),
+                self._side_connections(at_end=True),
+            )
+        ]
 
     def _create_profile_adjuster(self, domain: str) -> ElevationRoadAdjuster:
         """A profile needs every neighbor of the road: road links, direct

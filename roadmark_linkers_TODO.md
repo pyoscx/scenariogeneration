@@ -7,6 +7,24 @@ Goal: rewrite `OpenDrive.adjust_roadmarks` on the same building blocks as `road_
 - a scheduler decides which road is adjusted next, from its adjusted neighbours;
 - a pluggable helper does the part that differs per domain: lane offsets in planview, lane mapping for roadmarks, heights for elevation.
 
+## Status (implemented, not committed yet)
+
+The rewrite is done; the rest of this file is the original analysis, kept for reference. Like planview and elevation, `lane.py` only holds the data, queries and setters, and everything that decides what continues what lives in `road_linkers.py`.
+
+- **`lane.py` keeps:** `RoadLine` state and its setters `adjust_remainder` / `adjust_soffset` / `shift_soffset` (plus `_calculate_remainder_of_line`), `Lanes.roadmarks_adjusted`, and a new query `Lanes.eval_laneoffset_at_s`. All old roadmark logic in `Lanes` (`_get_previous_remainder`, `_validity_check_…`, `_check_valid_mark_type`, `_get_seg_length`, `_adjust_for_missing_line_offset` and the two 170-line walks) is gone, and the L1–L10 bugs went with it.
+- **Removed:** `Lanes.adjust_road_marks_from_start/_end` (first deprecated, then removed with their 8 `tests/test_lane.py` cases). Use `OpenDrive.adjust_roadmarks`.
+- **`road_linkers.py`, roadmark section:**
+  - no module-level helpers: the matching rules and boundaries are static methods of `_RoadmarkJoint` (`broken_lines`, `same_pattern`, `continued_offset`, `pattern_shift`, `lane_boundaries`, `road_end_boundaries`, constants `BROKEN_MARK_TYPES`, `TOLERANCE`), the walk inside a road is on `RoadmarkRoadAdjuster` (`adjust_lanes`, `_lanesection_length`, `_add_partial_marks`, the latter was `_adjust_for_missing_line_offset`);
+  - `_RoadmarkJoint` pairs the lines on two sides of a joint, by boundary position, toffset (negated when flipped) and pattern. The same class is used between lane sections (`between_lanesections`, which tries the linked lane first where boundaries coincide) and between roads (`between_roads`). This replaces the planned `_LaneMapper*` (decision 6.1);
+  - `RoadmarkRoadAdjuster.adjust_lanes(lanes, road_length, from_end, continued)` walks the lane sections of one road;
+  - **no tuples between the classes:** small frozen dataclasses `Pose` (x, y, h; `of`, `turned`, `shifted`, `along`, `lateral`), `Contact` (road, at_end), `Profile` (value, slope), `LaneBoundary` (lane, position) and `ContinuedLine` (lane, line, value). `_ConnectionAdjuster` finds its contact points from `main_from_end` / `neighbor_from_end`, so the `main_point` / `neighbor_point` method-name strings are gone;
+  - `_ConnectionAdjuster.main_roadmarks_from_neighbor()` / `neighbor_roadmarks_from_main()`, `_SideConnection.roadmarks_for_road()`, `RoadmarkRoadAdjuster` (priority 1 normal road next to an adjusted normal road, 2 connecting road, 3 normal road reached only through a junction), `BaseAdjusterFactory.create_roadmark_adjusters()`; `Road.is_adjusted("roadmarks")`.
+- **Driver:** `OpenDrive.adjust_roadmarks` runs `adjust_by_priority` and seeds the first normal road of each unconnected part (decision 6.2).
+- **Loops:** a road can only continue its neighbours at one end. `RoadmarkRoadAdjuster.check()` warns about every adjusted neighbour whose lines it does not continue, only when they are actually shifted. In `all_possible_connections` this happens once (road 14 / road 115).
+- **Types (decision 6.4):** broken, broken_broken, solid_broken, broken_solid; only lines with a length and a space are touched. Lanes with several RoadMarks along s are skipped.
+- **Results:** in `road_with_lane_adjustment` the old code left 12 joints shifted (roads 2/100/101 and 1/3/4), now none. `super_elevation_automation_example` and `road_with_speed_signs` are unchanged.
+- **Tests:** `tests/test_roadmark_adjusters.py`.
+
 ---
 
 ## 1. How it works today
