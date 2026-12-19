@@ -336,7 +336,8 @@ class Road(XodrBase):
         ----------
         domain : str, optional
             The domain to check. Valid values are "planview", "elevation",
-            "superelevation", or "shape". Default is "planview".
+            "superelevation", "shape" or "roadmarks". Default is
+            "planview".
 
         Returns
         -------
@@ -357,6 +358,8 @@ class Road(XodrBase):
             return self._superelevation_adjusted
         elif domain == "shape":
             return self._shape_adjusted
+        elif domain == "roadmarks":
+            return self.lanes.roadmarks_adjusted
         else:
             raise ValueError(
                 "domain can only be: geometry, elevation, superelevation, or shape , not "
@@ -1150,8 +1153,20 @@ class OpenDrive(XodrBase):
         """Adjust broken roadmarks (if the same definition) along roads and
         lane sections.
 
-        This method attempts to fix roadmarks across roads and lane
-        sections by ensuring continuity and consistency.
+        Broken lines continue across lane sections and into the roads they
+        are connected to (road links, common and direct junctions), where two
+        lines lie on the same lane boundary and have the same length and
+        space. The first normal road starts with a line at its start; every
+        other road continues the roadmarks of an adjusted neighbor, normal
+        roads before connecting roads, so a pattern breaks inside a junction
+        rather than along a road. Roads that are not connected to it start
+        the same way as the first road.
+
+        A road can only continue its neighbors at one end. Where roads form a
+        loop, the last road of the loop may not match at its other end; that
+        is warned about.
+
+        The connections are handled by the classes in `road_linkers`.
 
         Returns
         -------
@@ -1163,161 +1178,27 @@ class OpenDrive(XodrBase):
             If roads and lanes are not adjusted properly before calling
             this method.
         """
-        adjusted_road = self.roads[list(self.roads.keys())[0]]
-        if not adjusted_road.is_adjusted("planview"):
+        if not all(
+            road.is_adjusted("planview") for road in self.roads.values()
+        ):
             raise RoadsAndLanesNotAdjusted(
-                "Cannot adjust roadmarks if geometries are not adjusted properly first. Consider calling 'adjust_roads_and_lanes()' first."
+                "Cannot adjust roadmarks if geometries are not adjusted "
+                "properly first. Consider calling 'adjust_roads_and_lanes()' "
+                "first."
             )
-        adjusted_road.lanes.adjust_road_marks_from_start(
-            adjusted_road.planview.get_total_length()
-        )
-
-        count_total_adjusted_roads = 1
-
-        while count_total_adjusted_roads < len(self.roads):
-            for r in self.roads.keys():
-                if not self.roads[r].is_adjusted("planview"):
-                    raise RoadsAndLanesNotAdjusted(
-                        "Cannot adjust roadmarks if geometries are not adjusted properly first. Consider calling 'adjust_roads_and_lanes()' first."
-                    )
-                if self.roads[r].lanes.roadmarks_adjusted:
-                    if self.roads[r].successor:
-                        if (
-                            self.roads[r].successor.element_type
-                            == ElementType.road
-                        ):
-                            if (
-                                self.roads[r].successor.contact_point
-                                == ContactPoint.start
-                            ):
-                                self.roads[
-                                    str(self.roads[r].successor.element_id)
-                                ].lanes.adjust_road_marks_from_start(
-                                    self.roads[
-                                        str(self.roads[r].successor.element_id)
-                                    ].planview.get_total_length(),
-                                    self.roads[r].lanes.lanesections[-1],
-                                    ContactPoint.end,
-                                )
-                                count_total_adjusted_roads += 1
-                            else:
-                                self.roads[
-                                    str(self.roads[r].successor.element_id)
-                                ].lanes.adjust_road_marks_from_end(
-                                    self.roads[
-                                        str(self.roads[r].successor.element_id)
-                                    ].planview.get_total_length(),
-                                    self.roads[r].lanes.lanesections[-1],
-                                    ContactPoint.end,
-                                )
-                                count_total_adjusted_roads += 1
-                        else:
-                            for j in self.junctions:
-                                if j.id == self.roads[r].successor.element_id:
-                                    junction = j
-                                    break
-
-                            for conn in junction.connections:
-                                if str(conn.incoming_road) == r:
-                                    if (
-                                        conn.contact_point
-                                        == ContactPoint.start
-                                    ):
-                                        self.roads[
-                                            str(conn.connecting_road)
-                                        ].lanes.adjust_road_marks_from_start(
-                                            self.roads[
-                                                str(conn.connecting_road)
-                                            ].planview.get_total_length(),
-                                            self.roads[r].lanes.lanesections[
-                                                0
-                                            ],
-                                            ContactPoint.end,
-                                        )
-                                    else:
-                                        self.roads[
-                                            str(conn.connecting_road)
-                                        ].lanes.adjust_road_marks_from_end(
-                                            self.roads[
-                                                str(conn.connecting_road)
-                                            ].planview.get_total_length(),
-                                            self.roads[r].lanes.lanesections[
-                                                0
-                                            ],
-                                            ContactPoint.end,
-                                        )
-
-                                    count_total_adjusted_roads += 1
-
-                    if self.roads[r].predecessor:
-                        if (
-                            self.roads[r].predecessor.element_type
-                            == ElementType.road
-                        ):
-                            if (
-                                self.roads[r].predecessor.contact_point
-                                == ContactPoint.start
-                            ):
-                                self.roads[
-                                    str(self.roads[r].predecessor.element_id)
-                                ].lanes.adjust_road_marks_from_start(
-                                    self.roads[
-                                        str(
-                                            self.roads[
-                                                r
-                                            ].predecessor.element_id
-                                        )
-                                    ].planview.get_total_length(),
-                                    self.roads[r].lanes.lanesections[0],
-                                    ContactPoint.start,
-                                )
-                                count_total_adjusted_roads += 1
-                            else:
-                                self.roads[
-                                    str(self.roads[r].predecessor.element_id)
-                                ].lanes.adjust_road_marks_from_end(
-                                    self.roads[
-                                        str(
-                                            self.roads[
-                                                r
-                                            ].predecessor.element_id
-                                        )
-                                    ].planview.get_total_length(),
-                                    self.roads[r].lanes.lanesections[0],
-                                    ContactPoint.start,
-                                )
-                                count_total_adjusted_roads += 1
-                        else:
-                            for conn in self.junctions[0].connections:
-                                if str(conn.incoming_road) == r:
-                                    if (
-                                        conn.contact_point
-                                        == ContactPoint.start
-                                    ):
-                                        self.roads[
-                                            str(conn.connecting_road)
-                                        ].lanes.adjust_road_marks_from_start(
-                                            self.roads[
-                                                str(conn.connecting_road)
-                                            ].planview.get_total_length(),
-                                            self.roads[r].lanes.lanesections[
-                                                -1
-                                            ],
-                                            ContactPoint.start,
-                                        )
-                                    else:
-                                        self.roads[
-                                            str(conn.connecting_road)
-                                        ].lanes.adjust_road_marks_from_end(
-                                            self.roads[
-                                                str(conn.connecting_road)
-                                            ].planview.get_total_length(),
-                                            self.roads[r].lanes.lanesections[
-                                                -1
-                                            ],
-                                            ContactPoint.start,
-                                        )
-                                    count_total_adjusted_roads += 1
+        adjusters = [
+            adjuster
+            for factory in self._get_adjuster_factories()
+            for adjuster in factory.create_roadmark_adjusters()
+        ]
+        # every part of the network starts from its first normal road, and
+        # the roadmarks are continued from there; seed() does nothing for a
+        # road that is already adjusted
+        for adjuster in sorted(
+            adjusters, key=lambda a: a.main_road.road_type != -1
+        ):
+            if adjuster.seed():
+                _adjust_by_priority(adjusters)
 
     def adjust_startpoints(self) -> None:
         """Adjust the starting position of all geometries of all roads.
