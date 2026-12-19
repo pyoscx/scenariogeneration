@@ -21,7 +21,6 @@ import numpy as np
 
 from ..helpers import enum2str, printToFile
 from .elevation import (
-    ElevationCalculator,
     ElevationProfile,
     LateralProfile,
     _Poly3Profile,
@@ -45,7 +44,9 @@ from .exceptions import (
 from .geometry import AdjustablePlanview, PlanView
 from .lane import Lanes
 from .links import Junction, _Link, _Links, create_lane_links
+from .road_linkers import BaseAdjusterFactory as _BaseAdjusterFactory
 from .road_linkers import RoadBuilder as _RoadBuilder
+from .road_linkers import adjust_by_priority as _adjust_by_priority
 from .signals_objects import Object, Signal, SignalReference, Tunnel
 from .utils import XodrBase, get_lane_sec_and_s_for_lane_calc
 
@@ -1038,6 +1039,9 @@ class OpenDrive(XodrBase):
         )
         self.roads = {}
         self.junctions = []
+        # the BaseAdjusterFactory of every road, created when they are first
+        # needed and reset when roads or junctions are added
+        self._adjuster_factories = None
         # self.road_ids = []
 
     def __eq__(self, other: object) -> bool:
@@ -1083,6 +1087,7 @@ class OpenDrive(XodrBase):
                 "Road id " + str(road.id) + " has already been added. "
             )
         self.roads[str(road.id)] = road
+        self._adjuster_factories = None
         return self
 
     def add_junction_creator(
@@ -1360,8 +1365,9 @@ class OpenDrive(XodrBase):
                     break
 
         adjusters = [
-            factory.create_road_adjuster()
-            for factory in _RoadBuilder(self.roads).create_road_adjusters()
+            adjuster
+            for factory in self._get_adjuster_factories()
+            for adjuster in factory.create_road_adjusters()
         ]
         while not all(
             road.is_adjusted("planview") for road in self.roads.values()
@@ -1375,9 +1381,22 @@ class OpenDrive(XodrBase):
     def adjust_elevations(self) -> None:
         """Adjust the elevation and superelevation profiles of all roads.
 
-        This method calculates and adjusts the elevation and superelevation
-        profiles for all roads in the OpenDrive. It ensures that connected
-        roads have consistent elevation profiles.
+        Roads that have an elevation or superelevation keep it, the other
+        roads get one from their neighbors so that connected roads match in
+        value and slope. Superelevation is done first, since a superelevation
+        together with a lateral offset between two roads (junctions) gives an
+        elevation difference.
+
+        A road with adjusted neighbors on both sides gets a cubic profile
+        matching both, a road with one side continues that side. Normal roads
+        are adjusted before connecting roads, so connecting roads of a common
+        junction are fitted between their incoming roads.
+
+        If no road has an elevation but some road has a superelevation and
+        two connected roads are laterally offset, the first normal road gets
+        a zero elevation to start from.
+
+        The connections are handled by the classes in `road_linkers`.
 
         Returns
         -------
@@ -1385,92 +1404,80 @@ class OpenDrive(XodrBase):
 
         Raises
         ------
+        RoadsAndLanesNotAdjusted
+            If the geometries of the roads are not adjusted.
         UndefinedRoadNetwork
-            If the elevation profiles cannot be adjusted due to missing
-            connections or undefined profiles.
+            If roads are linked inconsistently.
+        MixingDrivingDirection
+            If the links between two roads contradict each other.
         """
-        elevation_calculators = []
-        for k in self.roads:
-            ec = ElevationCalculator(self.roads[k])
-            if (
-                self.roads[k].predecessor is not None
-                and self.roads[k].predecessor.element_type == ElementType.road
-            ):
-                ec.add_predecessor(
-                    self.roads[str(self.roads[k].predecessor.element_id)]
-                )
-            elif (
-                self.roads[k].predecessor is not None
-                and self.roads[k].predecessor.element_type
-                == ElementType.junction
-            ):
-                if self.roads[k].pred_direct_junction:
-                    for key in self.roads[k].pred_direct_junction:
-                        ec.add_predecessor(self.roads[str(key)])
-
-                else:
-                    for key in self.roads:
-                        if self.roads[key].road_type == self.roads[
-                            k
-                        ].predecessor.element_id and self.roads[k].id in [
-                            self.roads[key].successor.element_id,
-                            self.roads[key].predecessor.element_id,
-                        ]:
-                            ec.add_predecessor(self.roads[str(key)])
-
-            if (
-                self.roads[k].successor is not None
-                and self.roads[k].successor.element_type == ElementType.road
-            ):
-                ec.add_successor(
-                    self.roads[str(self.roads[k].successor.element_id)]
-                )
-            elif (
-                self.roads[k].successor is not None
-                and self.roads[k].successor.element_type
-                == ElementType.junction
-            ):
-                if self.roads[k].succ_direct_junction:
-                    for key in self.roads[k].succ_direct_junction:
-                        ec.add_successor(self.roads[str(key)])
-
-                else:
-                    for key in self.roads:
-                        if self.roads[key].road_type == self.roads[
-                            k
-                        ].successor.element_id and self.roads[k].id in [
-                            self.roads[key].successor.element_id,
-                            self.roads[key].predecessor.element_id,
-                        ]:
-                            ec.add_successor(self.roads[str(key)])
-
-            elevation_calculators.append(ec)
-        for elevation_type in ["superelevation", "elevation"]:
-            count_total_adjusted_roads = sum(
-                [x.is_adjusted(elevation_type) for _, x in self.roads.items()]
+        if not all(
+            road.is_adjusted("planview") for road in self.roads.values()
+        ):
+            raise RoadsAndLanesNotAdjusted(
+                "Cannot adjust elevations if geometries are not adjusted "
+                "properly first. Consider calling 'adjust_roads_and_lanes()' "
+                "first."
             )
-            if (
-                any([x._extra_elevation_needed for x in elevation_calculators])
-                and count_total_adjusted_roads == 0
+        factories = self._get_adjuster_factories()
+        for domain, create in (
+            (
+                "superelevation",
+                _BaseAdjusterFactory.create_superelevation_adjusters,
+            ),
+            ("elevation", _BaseAdjusterFactory.create_elevation_adjusters),
+        ):
+            adjusters = [
+                adjuster
+                for factory in factories
+                for adjuster in create(factory)
+            ]
+            if not any(
+                road.is_adjusted(domain) for road in self.roads.values()
             ):
-                elevation_calculators[0].set_zero_elevation()
-                count_total_adjusted_roads = 1
-            if count_total_adjusted_roads == 0:
-                continue
-            while count_total_adjusted_roads < len(self.roads):
-                for ec in elevation_calculators:
-                    ec.create_profile(elevation_type)
-
-                new_count = sum(
-                    [
-                        x.is_adjusted(elevation_type)
-                        for _, x in self.roads.items()
-                    ]
+                if domain == "superelevation" or not any(
+                    road.is_adjusted("superelevation")
+                    for road in self.roads.values()
+                ):
+                    continue
+                if not self._has_lateral_offset(adjusters):
+                    continue
+                # a superelevation with a lateral offset gives an elevation
+                # difference, start from zero on the first normal road
+                for road in self.roads.values():
+                    if road.road_type == -1:
+                        road.add_elevation(0, 0, 0, 0, 0)
+                        break
+            _adjust_by_priority(adjusters)
+            missing = [
+                road.id
+                for road in self.roads.values()
+                if not road.is_adjusted(domain)
+            ]
+            if missing:
+                warn(
+                    f"Could not adjust the {domain} of roads {missing}: they "
+                    f"are not connected to a road with a {domain}."
                 )
-                if new_count == count_total_adjusted_roads:
-                    Warning("cannot adjust " + elevation_type + " more.")
-                    break
-                count_total_adjusted_roads = new_count
+
+    def _get_adjuster_factories(self) -> list:
+        """The BaseAdjusterFactory of every road; created once, and again
+        only after roads or junctions were added"""
+        if self._adjuster_factories is None:
+            self._adjuster_factories = _RoadBuilder(
+                self.roads
+            ).create_factories()
+        return self._adjuster_factories
+
+    @staticmethod
+    def _has_lateral_offset(adjusters: list) -> bool:
+        """True if any two connected roads are laterally offset"""
+        return any(
+            abs(connection.lateral_offset()) > 1e-6
+            for adjuster in adjusters
+            for connection in adjuster.predecessor_connections
+            + adjuster.successor_connections
+        )
 
     def add_junction(self, junction: Junction) -> "OpenDrive":
         """Add a junction to the OpenDrive.
@@ -1501,6 +1508,7 @@ class OpenDrive(XodrBase):
                 + " has already been added. "
             )
         self.junctions.append(junction)
+        self._adjuster_factories = None
         return self
 
     def get_element(self) -> ET.Element:

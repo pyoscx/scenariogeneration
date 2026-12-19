@@ -321,7 +321,9 @@ class _Poly3Profile:
         if self.elevation_type == "elevation":
             return self.eval_at_s(s)
         elif self.elevation_type == "superelevation":
-            return t * np.sin(self.eval_at_s(s))
+            # t is measured in the plane, the tilted surface is projected
+            # along z
+            return t * np.tan(self.eval_at_s(s))
         elif self.elevation_type == "shape":
             raise NotImplementedError(
                 "t calculations for shape are not implemented yet."

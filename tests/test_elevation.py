@@ -62,8 +62,8 @@ def test_poly3profile_eval():
         0, np.pi / 4, 0, 0, 0, elevation_type="superelevation"
     )
 
-    assert profile.eval_t_at_s(3, 1) == pytest.approx(1 / np.sqrt(2))
-    assert profile.eval_t_at_s(3, -1) == pytest.approx(-1 / np.sqrt(2))
+    assert profile.eval_t_at_s(3, 1) == pytest.approx(1)
+    assert profile.eval_t_at_s(3, -1) == pytest.approx(-1)
 
 
 def test_poly3profileshape():
