@@ -14,7 +14,7 @@ road_linkers.
 The main check, _profile_problems, looks at every pair of linked lanes (road
 links and direct junction lane links) and compares, at the joint:
 
-- the height of both lane edges (elevation + t * sin(superelevation));
+- the height of both lane edges (elevation + t * tan(superelevation));
 - the grade at the inner lane edge, along the driving direction;
 - the superelevation, seen in the driving direction.
 """

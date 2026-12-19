@@ -41,11 +41,10 @@ The details of the done work stay in the three files above.
     - `adjust_elevations` needs placed roads (`RoadsAndLanesNotAdjusted`).
   - **Removed:** `Lanes.adjust_road_marks_from_start/_end`; use `OpenDrive.adjust_roadmarks`.
   - **New warnings:** loops that break roadmarks, and profiles that can't match all neighbours.
-- [ ] `tests/test_elevation_adjusters.py:17`: the module docstring still says `t * sin(superelevation)`; it should say tan.
 
 ## 3. Open decisions
 
-- [ ] **`ElevationCalculator`** (`elevation.py:406`): it is public and has 16 unit tests, but is no longer used. Keep it, make it a wrapper, or deprecate it? Recommendation: deprecate (elevation 7.1).
+- [x] **Removed `ElevationCalculator`** and `_ElevationConnectionHelper` from `elevation.py`, with their 16 tests in `test_elevation.py` (the cases were ported to `test_elevation_adjusters.py`). `xodr.ElevationCalculator` no longer exists: mention it in the release notes for the next version.
 - [ ] **Rename `_ConnectionAdjuster`.** It now serves planview, elevation and roadmarks; `_Connection` was suggested (elevation 7.5). Do it in one go with the naming cleanup in section 4.
 - [ ] **`adjust_by_priority`:**
   - keep it as a module function, or make it a static method of `RoadAdjuster`?
@@ -54,36 +53,31 @@ The details of the done work stay in the three files above.
 
 ## 4. Code cleanup in `road_linkers.py`
 
-- [ ] **Replace the 8 `_ConnectionAdjuster` subclasses with one class plus a small input dataclass.**
-  - The subclasses (`RoadPreAsPreAdjuster` … `PreSucDirectAdjuster`) contain no logic. Each `__init__` only sets constants:
-    - `main_from_end`, `neighbor_from_end`;
-    - `main_dir_change`, `neighbor_dir_change` (0 or π);
-    - `_offset_def_sign`;
-    - which `_OffsetCalculator*` to use, with its arguments: the lanes for a negative / positive offset, the lane section, and the offset key (`lane_offset_pred` / `_suc` or the direct-junction dict). For the road-link variants this also depends on whether the main road is a connecting road.
-  - Instead, a frozen dataclass, e.g. `ConnectionLayout(main_from_end, neighbor_from_end, junction_type, …)`, could hold this input for `_ConnectionAdjuster`, with the dir changes, sign and offset calculator derived from it, or kept as a table of 8 constants.
-  - `BaseAdjusterFactory._pre_adjuster_class` / `_suc_adjuster_class` and the direct-junction choice in `_side_connections` would then return a layout instead of a class, and `cls(main, neighbor)` becomes `_ConnectionAdjuster(main, neighbor, layout)`. The `type[...]` hint item below goes away with it.
-  - Several things already follow from the two `*_from_end` flags: since the dataclass refactor the contact points come from them, `dir_change` is π exactly when both ends meet head-on, and the sign rule is documented in `_OffsetCalculatorCommonJunciton`. Check whether more of the constants can be derived, or keep them explicit where deriving them hides the convention.
-  - **Guard:** `tests/test_road_adjusters.py` (it checks the adjuster types, e.g. `isinstance(adjuster.predecessor_data, …)`), `test_example_geometry.py` and the byte-identical `.xodr` comparison of all examples.
-- [ ] Typos:
-  - `Junciton` → `Junction` and `possitive` → `positive` (17 places, including the `_OffsetCalculator*Junciton` class names);
-  - the error message at `road_linkers.py:342` lists `'lane_offset_suc'` twice.
-- [ ] `wrap_pi` returns [0, 2π), which the name doesn't suggest. Rename it, e.g. `wrap_2pi`.
-- [ ] The type hints say `_AdjustableData` / `_ConnectionAdjuster` where the code passes the classes; they should say `type[...]`.
-- [ ] The "normal road" variants of `RoadSucAsPreAdjuster` / `RoadPreAsSucAdjuster` pick `lanesection` / `offset_key` inconsistently. It's harmless, since the normal calculator returns 0, but confusing.
-- [ ] Docstrings are missing on:
-  - the concrete adjuster and data classes (`PrePreDirectAdjuster` …, `Adjustable*Data`);
-  - `BaseAdjusterFactory` and `RoadBuilder`.
-- [ ] `tests/test_road_adjusters.py:6–8`: remove the commented-out `CalcOffset*` imports.
+- [x] **Replaced the 8 `_ConnectionAdjuster` subclasses with one class plus `ConnectionLayout`** (frozen dataclass: `main_from_end`, `neighbor_from_end`, `direct_junction`). Everything else is derived in `_ConnectionAdjuster`:
+  - the heading turn: π when the source road touches with its start;
+  - the offset calculator, with its lane sections, offset key and the left/right lanes (flipped when the roads meet head-on);
+  - the offset sign: −1 for direct junctions, and for road links −1 when the main road touches with its end.
+
+  The factory's `_pre_adjuster_class` / `_suc_adjuster_class` became `_layout(neighbor, at_end)`, and `SimpleRoadAdjuster` takes `predecessor_layout` / `successor_layout`. All 32 examples write byte-identical `.xodr`.
+- [x] **Replaced the 4 `Adjustable*As*Data` subclasses with `AdjustableLinkData(main, neighbor, layout)`**: the neighbor's touching end gives the pose and lane section, and a head-on meeting turns the heading by π and swaps left and right lanes. `AdjustableJunctionData` stays a separate subclass.
+- [x] **Cleanup done:**
+  - typos: `Junciton` → `Junction` (incl. the `_OffsetCalculator*Junction` class names), `possitive` → `positive`, and the `offset_key` error message now lists `'lane_offset_pred'`;
+  - `road_linkers.wrap_pi` → `wrap_2pi` (`geometry.wrap_pi` is public as `xodr.wrap_pi` and keeps its name);
+  - `SimpleRoadAdjuster._adjust_with_predecessor` / `_adjust_with_successor` → `_adjust_main` / `_adjust_neighbors`, which is what they do;
+  - NumPy-style docstrings on every class and function in `road_linkers.py`: one-line summary, `Parameters` / `Returns` / `Raises`, `name : type` with `optional` and defaults. `__init__` methods are left without one; their class documents the parameters;
+  - the commented-out `CalcOffset*` imports in `tests/test_road_adjusters.py` are gone;
+  - `tests/test_elevation_adjusters.py`: the module docstring says tan.
+- [x] ~~The "normal road" variants of `RoadSucAsPreAdjuster` / `RoadPreAsSucAdjuster` pick `lanesection` / `offset_key` inconsistently.~~ Obsolete: `_ConnectionAdjuster._create_offset_calculator` passes the same layout-derived arguments to the normal and the common-junction calculator.
 
 ## 5. Small bugs found in passing
 
-- [ ] `RoadLine.adjust_remainder` / `adjust_soffset` (`lane.py:1486`, `1530`) guard with `if soffset and previous_remainder:`. When one of the values is 0, the `ToManyOptionalArguments` check is skipped. It should be `is not None` on both.
+- [x] **Fixed:** `RoadLine.adjust_remainder` / `adjust_soffset` now check `is not None` on both optional values, so passing both raises `ToManyOptionalArguments` also when one of them is 0. The `adjust_soffset` message now names its own arguments (`remainder`, `previous_offset`). Tests: `test_roadline_offset_calcs_both_arguments` / `_zero` in `tests/test_lane.py`.
 
 ## 6. Known limitations (kept on purpose, possible features)
 
 - **Roadmarks in loops:** a broken line can only be continued from one end of a road, so in a loop the last road can be out of step at its other end. This is warned about (in `all_possible_connections`: road 14 / road 115).
   - Possible feature: stretch the space slightly on such a road, so that both ends fit.
-- **Lanes with several `RoadMark`s along s** are skipped by the roadmark adjustment (roadmark 6.4).
+- **Lanes whose roadmark changes along s** (several `RoadMark`s in one lane section, each from its own `soffset`) are skipped by the roadmark adjustment and keep their roadmarks (roadmark 6.4). This is not about broken_broken or solid_broken: those are one `RoadMark` with two lines, and their broken lines are adjusted.
 - **Superelevation copied from one side** stays constant, so the lane edges get a small grade kink at that joint, as with the old code.
 - **Two-sided connecting roads with a lane offset:** `create_lane_links` shifts the lane ids outwards on both sides, so no placement can satisfy both directions. The right lanes are aligned (road_linkers 9).
 - **Elevation in common junctions** is an approximation, because a connecting road only follows its own reference line (see the note in `Documentation.md`; solved in OpenDRIVE 1.8).
