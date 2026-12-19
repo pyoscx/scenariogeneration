@@ -62,6 +62,38 @@ def test_roadline_offset_calcs():
     )
 
 
+@pytest.mark.parametrize(
+    "method,first,second",
+    [
+        ("adjust_remainder", "soffset", "previous_remainder"),
+        ("adjust_soffset", "remainder", "previous_offset"),
+    ],
+)
+@pytest.mark.parametrize("values", [(1, 2), (0, 2), (1, 0), (0, 0)])
+def test_roadline_offset_calcs_both_arguments(method, first, second, values):
+    """Giving both optional values is an error, also when one of them is 0"""
+    line = xodr.RoadLine(1, 3, 3, 0, 0)
+    with pytest.raises(xodr.exceptions.ToManyOptionalArguments):
+        getattr(line, method)(10, **{first: values[0], second: values[1]})
+
+
+@pytest.mark.parametrize(
+    "method,argument,attribute,expected",
+    [
+        ("adjust_remainder", "soffset", "soffset", 0),
+        ("adjust_remainder", "previous_remainder", "soffset", 3),
+        ("adjust_soffset", "remainder", "_remainder", 0),
+        ("adjust_soffset", "previous_offset", "_remainder", 3),
+    ],
+)
+def test_roadline_offset_calcs_zero(method, argument, attribute, expected):
+    """0 is a valid value for each optional argument"""
+    line = xodr.RoadLine(1, 3, 3, 0, 0)
+    line.soffset = line._remainder = 1
+    getattr(line, method)(10, **{argument: 0})
+    assert getattr(line, attribute) == expected
+
+
 def test_explicit_roadline():
     line = xodr.ExplicitRoadLine()
 

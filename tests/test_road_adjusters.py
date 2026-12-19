@@ -3,15 +3,7 @@ import scenariogeneration.xodr as xodr
 from scenariogeneration.xodr.road_linkers import (
     BaseAdjusterFactory,
     RoadBuilder,
-    # CalcOffsetSucSuc,
-    # CalcOffsetPrePre,
-    # CalcOffsetSucPre,
-    # CalcOffsetPreSuc,
-    AdjustablePreAsPreData,
-    AdjustableSucAsPreData,
-    AdjustablePreAsSucData,
-    AdjustableSucAsSucData,
-    PreSucDirectAdjuster,
+    ConnectionLayout,
 )
 from scenariogeneration.xodr.links import create_lane_links
 import itertools
@@ -683,13 +675,13 @@ class TestAdjustablePlanView:
         adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
 
-    @pytest.mark.parametrize("roads,expected_pre_type,expected_suc_type", [
-        ('roads_suc_suc',AdjustablePreAsSucData,AdjustableSucAsSucData),
-        ('roads_pre_suc',AdjustablePreAsPreData,AdjustableSucAsSucData),
-        ('roads_suc_pre',AdjustablePreAsSucData,AdjustableSucAsPreData),
-        ('roads_pre_pre',AdjustablePreAsPreData,AdjustableSucAsPreData),
+    @pytest.mark.parametrize("roads,pre_from_end,suc_from_end", [
+        ('roads_suc_suc',True,True),
+        ('roads_pre_suc',False,True),
+        ('roads_suc_pre',True,False),
+        ('roads_pre_pre',False,False),
     ])
-    def test_adjustable_planview_both_set(self, request, roads,expected_pre_type,expected_suc_type):
+    def test_adjustable_planview_both_set(self, request, roads,pre_from_end,suc_from_end):
         pre, main, suc = request.getfixturevalue(roads)
         pre.planview.set_start_point(0, 0, 0)
         pre.planview.adjust_geometries()
@@ -699,8 +691,8 @@ class TestAdjustablePlanView:
         adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         assert not isinstance(main.planview, xodr.AdjustablePlanview)
-        assert isinstance(adjuster.predecessor_data,expected_pre_type)
-        assert isinstance(adjuster.successor_data,expected_suc_type)
+        assert adjuster.predecessor_data.layout == ConnectionLayout(False, pre_from_end)
+        assert adjuster.successor_data.layout == ConnectionLayout(True, suc_from_end)
 
     def test_adjustable_suc_suc(self, roads_suc_suc):
         pre, main, suc = roads_suc_suc
@@ -1326,7 +1318,9 @@ class TestDirectAdjusters():
         pre.planview.adjust_geometries()
         neighbor = suc if neighbor_id == 2 else suc2
         adjuster = BaseAdjusterFactory(main=pre, suc=neighbor).create_road_adjusters()[0]
-        assert isinstance(adjuster.successor_adjuster, PreSucDirectAdjuster)
+        assert adjuster.successor_adjuster.layout == ConnectionLayout(
+            main_from_end=True, neighbor_from_end=False, direct_junction=True
+        )
         assert adjuster.adjust_roads() == 1
         np.testing.assert_almost_equal(neighbor.planview.get_start_point(), expected)
 

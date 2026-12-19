@@ -1377,9 +1377,10 @@ class RoadLine(XodrBase):
         ToManyOptionalArguments
             If both `soffset` and `previous_remainder` are provided.
         """
-        if soffset and previous_remainder:
+        if soffset is not None and previous_remainder is not None:
             raise ToManyOptionalArguments(
-                "for adjusting line lengths, use only soffset or previous_remainder."
+                "for adjusting line lengths, use only soffset or "
+                "previous_remainder."
             )
         if soffset is not None:
             self.soffset = soffset
@@ -1421,9 +1422,10 @@ class RoadLine(XodrBase):
         ToManyOptionalArguments
             If both `remainder` and `previous_offset` are provided.
         """
-        if remainder and previous_offset:
+        if remainder is not None and previous_offset is not None:
             raise ToManyOptionalArguments(
-                "for adjusting line lengths, use only soffset or previous_remainder."
+                "for adjusting line lengths, use only remainder or "
+                "previous_offset."
             )
         if remainder is not None:
             self._remainder = remainder
