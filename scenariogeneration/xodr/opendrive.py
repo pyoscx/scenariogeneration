@@ -1192,12 +1192,8 @@ class Road(XodrBase):
         """
         if isinstance(signal, list):
             if any(
-                [
-                    not any(
-                        isinstance(x, Signal) or isinstance(x, SignalReference)
-                    )
-                    for x in signal
-                ]
+                not isinstance(single_signal, (Signal, SignalReference))
+                for single_signal in signal
             ):
                 raise TypeError(
                     "signal contains elements that are not of type Signal"

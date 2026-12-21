@@ -125,7 +125,9 @@ def test_road_type_errors():
 
     with pytest.raises(TypeError):
         road.add_object("dummy")
-    with pytest.raises(TypeError):
+    with pytest.raises(
+        TypeError, match="signal contains elements that are not of type Signal"
+    ):
         road.add_signal(["dummy"])
     with pytest.raises(TypeError):
         road.add_tunnel("dummy")
