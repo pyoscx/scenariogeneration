@@ -357,6 +357,18 @@ def test_signal_reference():
         xodr.SignalReference(1, 1, 1, "dummy")
 
 
+def test_add_signal_list():
+    road = xodr.create_road(xodr.Line(100), 0)
+    signal = xodr.Signal(10, -2, "US", "R1", id="batch-signal")
+    reference = xodr.SignalReference(20, -2, id=signal.id)
+
+    assert road.add_signal([signal, reference]) is road
+    assert [
+        (element.tag, element.get("id"))
+        for element in road.get_element().findall("signals/*")
+    ] == [("signal", signal.id), ("signalReference", signal.id)]
+
+
 def test_signal_reference_element():
     signal = xodr.Signal(
         s=10.0,
