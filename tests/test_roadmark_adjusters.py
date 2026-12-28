@@ -240,6 +240,19 @@ def _road(road_id, geometry, left=(3, 9), right=(2, 4)):
         ("road_with_lane_adjustment", 90),
         ("super_elevation_automation_example", 6),
         ("road_with_speed_signs", 0),
+        ("common_junction_creator", 4),
+        ("direct_junction_creator", 2),
+        ("full_junction", 0),
+        ("highway_bridge_example", 4),
+        ("highway_example", 14),
+        ("highway_example_with_merge_and_split", 26),
+        ("highway_exit_with_lane_types", 7),
+        ("junction_with_signals", 0),
+        ("road_link_unequal_number_of_lanes", 3),
+        ("road_merge", 2),
+        ("road_merge_w_lane_merge", 1),
+        ("road_split_w_lane_split", 1),
+        ("road_with_custom_roadmarkers", 2),
     ],
 )
 def test_examples_continue(example, min_pairs):
@@ -252,13 +265,25 @@ def test_examples_continue(example, min_pairs):
     assert all(road.is_adjusted("roadmarks") for road in odr.roads.values())
 
 
-def test_all_possible_connections():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        odr = _load_example("all_possible_connections")
-    messages = _adjust_roadmarks(odr)
+@pytest.mark.parametrize(
+    "example, min_pairs",
+    [
+        ("all_possible_connections", 40),
+        ("adjustable_planview", 16),
+        ("full_junction_with_LaneDef", 10),
+    ],
+)
+def test_examples_with_loops(example, min_pairs):
+    # the examples call adjust_roadmarks themselves
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        odr = _load_example(example)
+    messages = [
+        str(w.message) for w in caught if "roadmarks" in str(w.message)
+    ]
     problems, pairs = _phase_problems(odr)
-    assert pairs > 40
+    assert problems
+    assert pairs >= min_pairs
     assert all(road.is_adjusted("roadmarks") for road in odr.roads.values())
     # the network has loops: every mismatch is warned about
     for (a, b), _ in problems:

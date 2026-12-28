@@ -822,12 +822,8 @@ class _OffsetCalculatorCommonJunction(_OffsetCalculator):
         offset = self._get_offset(
             getattr(self.main_road, self.offset_key), self.neighbor_road.id
         )
-        if (
-            len(
-                self.main_road.lanes.lanesections[self._lanesection].rightlanes
-            )
-            > 0
-        ):
+        main_lanesection = -1 if self.offset_key == "lane_offset_suc" else 0
+        if self.main_road.lanes.lanesections[main_lanesection].rightlanes:
             sgn = True
         if offset < 0:
             lanes = getattr(
@@ -1047,6 +1043,9 @@ class _Connection:
                 ),
                 same_direction=not layout.head_on,
             )
+        # a negative lane offset is on the right of the connecting road, at
+        # both of its ends; the incoming road's right lanes lie there unless
+        # the two roads meet head on
         lanes = (
             ("leftlanes", "rightlanes")
             if layout.head_on
@@ -1144,6 +1143,34 @@ class _Connection:
             the pose, as passed to PlanView.set_start_point (see _pose_from)
         """
         return self._pose_from(False)
+
+    def pose_mismatch(self) -> tuple[float, float]:
+        """How far the two placed roads are from meeting.
+
+        Each road is compared with the pose the other road gives it, and the
+        larger difference is returned, so the result is the same whichever
+        road is the main road.
+
+        Returns
+        -------
+        tuple[float, float]
+            the distance (m) and the heading difference (rad, in [0, π])
+        """
+        distance = 0.0
+        heading = 0.0
+        for target_is_main in (True, False):
+            expected = self._pose_from(target_is_main)
+            target = self._contact(target_is_main)
+            # a pose from _pose_from points back along the road when the
+            # road touches the joint with its end
+            actual = target.pose().turned(np.pi if target.at_end else 0.0)
+            distance = max(
+                distance,
+                np.hypot(expected.x - actual.x, expected.y - actual.y),
+            )
+            difference = wrap_2pi(expected.h - actual.h)
+            heading = max(heading, min(difference, 2 * np.pi - difference))
+        return float(distance), float(heading)
 
     def adjust_main_from_neighbor(self):
         """Place the main road from its neighbor."""
@@ -1525,6 +1552,23 @@ class RoadAdjuster:
         """
         ...
 
+    def check(self, tolerance: float = 1e-6) -> list[str]:
+        """Find where the main road does not match a neighbor.
+
+        The base class finds nothing; subclasses compare what they adjust.
+
+        Parameters
+        ----------
+        tolerance : float, optional
+            the largest difference that counts as a match. Default is 1e-6.
+
+        Returns
+        -------
+        list[str]
+            one message per mismatch, empty if everything matches
+        """
+        return []
+
     @staticmethod
     def _first_placed(candidates: list, domain: str = "planview"):
         """The first candidate whose neighbor is adjusted.
@@ -1815,6 +1859,55 @@ class SimpleRoadAdjuster(RoadAdjuster):
                 connection.adjust_neighbor()
                 ret_num += 1
         return ret_num
+
+    def check(self, tolerance: float = 1e-6) -> list[str]:
+        """Find where the main road and a placed neighbor do not meet.
+
+        Only placed roads are compared. The message names the two roads in
+        the order of their ids, so the adjuster of either road gives the same
+        message for the same pair.
+
+        Parameters
+        ----------
+        tolerance : float, optional
+            the largest distance (m) and heading difference (rad) that count
+            as a match. Default is 1e-6.
+
+        Returns
+        -------
+        list[str]
+            one message per mismatch, empty if everything matches
+        """
+        problems = []
+        for connection in (
+            self.predecessor_connection,
+            self.successor_connection,
+        ):
+            if (
+                connection is None
+                or not self.main_road.is_adjusted(self.domain)
+                or not connection.neighbor.is_adjusted(self.domain)
+            ):
+                continue
+            distance, heading = connection.pose_mismatch()
+            if distance <= tolerance and heading <= tolerance:
+                continue
+            ends = sorted(
+                (
+                    (str(road.id), "end" if at_end else "start")
+                    for road, at_end in (
+                        (connection.main_road, connection.main_from_end),
+                        (connection.neighbor, connection.neighbor_from_end),
+                    )
+                ),
+            )
+            (first, first_end), (second, second_end) = ends
+            problems.append(
+                f"Road {first} ({first_end}) and road {second} "
+                f"({second_end}) are linked but do not meet: {distance:.4g} m "
+                f"apart, headings differ by {heading:.4g} rad."
+            )
+        return problems
 
 
 class ElevationRoadAdjuster(RoadAdjuster):

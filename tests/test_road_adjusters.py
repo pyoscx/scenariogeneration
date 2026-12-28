@@ -7,6 +7,7 @@ from scenariogeneration.xodr.road_linkers import (
 )
 from scenariogeneration.xodr.links import create_lane_links
 import itertools
+import warnings
 
 import pytest
 import numpy as np
@@ -2659,3 +2660,169 @@ class TestConnectionSanityCheck:
         )
         with pytest.raises(xodr.MixingDrivingDirection):
             _create_all({"1": main, "2": neighbor})
+
+
+class TestPlanviewMismatchCheck:
+    """adjust_startpoints warns about linked roads that do not meet."""
+
+    @staticmethod
+    def _two_roads(pre_start=None, suc_start=None):
+        pre = xodr.create_road(xodr.Line(10), 1)
+        suc = xodr.create_road(xodr.Line(10), 2)
+        pre.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start)
+        suc.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
+        if pre_start is not None:
+            pre.planview.set_start_point(*pre_start)
+        if suc_start is not None:
+            suc.planview.set_start_point(*suc_start)
+        odr = xodr.OpenDrive("check")
+        odr.add_road(pre)
+        odr.add_road(suc)
+        return odr
+
+    @staticmethod
+    def _mismatch_warnings(odr):
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            odr.adjust_startpoints()
+        return [
+            str(w.message) for w in record if "do not meet" in str(w.message)
+        ]
+
+    @pytest.mark.parametrize(
+        "pre_start, suc_start",
+        [(None, None), ((0, 0, 0), (10, 0, 0)), ((5, 5, 1), None)],
+        ids=["placed", "both_fixed_meeting", "one_fixed"],
+    )
+    def test_roads_that_meet(self, pre_start, suc_start):
+        odr = self._two_roads(pre_start, suc_start)
+        assert self._mismatch_warnings(odr) == []
+
+    def test_fixed_roads_apart(self):
+        odr = self._two_roads((0, 0, 0), (13, 4, 0))
+        # one message for the pair, though both roads see the gap
+        assert self._mismatch_warnings(odr) == [
+            "Road 1 (end) and road 2 (start) are linked but do not meet: "
+            "5 m apart, headings differ by 0 rad."
+        ]
+
+    def test_fixed_roads_with_different_headings(self):
+        odr = self._two_roads((0, 0, 0), (10, 0, 0.5))
+        (message,) = self._mismatch_warnings(odr)
+        assert "headings differ by 0.5 rad" in message
+
+    def test_pose_mismatch_is_the_same_from_both_roads(self):
+        odr = self._two_roads((0, 0, 0), (13, 4, 0.5))
+        for road in odr.roads.values():
+            road.planview.adjust_geometries()
+        mismatches = []
+        for factory in RoadBuilder(odr.roads).create_factories():
+            (adjuster,) = factory.create_road_adjusters()
+            connection = (
+                adjuster.successor_connection
+                or adjuster.predecessor_connection
+            )
+            mismatches.append(connection.pose_mismatch())
+        assert mismatches[0] == pytest.approx(mismatches[1])
+        assert mismatches[0][1] == pytest.approx(0.5)
+
+    def test_unplaced_neighbor_is_not_checked(self):
+        odr = self._two_roads((0, 0, 0))
+        odr.roads["1"].planview.adjust_geometries()
+        factory = next(
+            f
+            for f in RoadBuilder(odr.roads).create_factories()
+            if f.main is odr.roads["1"]
+        )
+        (adjuster,) = factory.create_road_adjusters()
+        assert adjuster.check() == []
+
+    def test_adjustable_planview_adjuster_finds_nothing(self):
+        main = xodr.create_road(
+            xodr.AdjustablePlanview(), 1, left_lanes=1, right_lanes=1
+        )
+        pre = xodr.create_road(xodr.Line(10), 0)
+        suc = xodr.create_road(xodr.Line(10), 2)
+        main.add_predecessor(xodr.ElementType.road, 0, xodr.ContactPoint.end)
+        main.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start)
+        pre.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
+        suc.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
+        pre.planview.set_start_point(0, 0, 0)
+        suc.planview.set_start_point(50, 20, 0.3)
+        odr = xodr.OpenDrive("check")
+        for road in (pre, main, suc):
+            odr.add_road(road)
+        # the AdjustablePlanview is fitted between its neighbors, so the
+        # neighbors' check of the links finds it in place
+        assert self._mismatch_warnings(odr) == []
+
+
+class TestCommonJunctionOffsetSide:
+    """The connecting roads of a CommonJunctionCreator fit both incoming roads.
+
+    Both incoming roads are fixed where the junction creator was told they
+    are, and their left and right lanes have different widths, so a lane
+    offset taken from the wrong side of an incoming road shows up as a gap.
+    """
+
+    @staticmethod
+    def _road(road_id, left, right, start):
+        lanesection = xodr.LaneSection(0, xodr.Lane())
+        for width in left:
+            lanesection.add_left_lane(xodr.Lane(a=width))
+        for width in right:
+            lanesection.add_right_lane(xodr.Lane(a=width))
+        lanes = xodr.Lanes()
+        lanes.add_lanesection(lanesection)
+        planview = xodr.PlanView(*start)
+        planview.add_geometry(xodr.Line(60))
+        return xodr.Road(road_id, planview, lanes)
+
+    # (connection of road 1, connection of road 2, lane on 1, lane on 2),
+    # only lanes with a consistent driving direction
+    CASES = [
+        (c1, c2, a, b)
+        for c1, c2 in itertools.product(["successor", "predecessor"], repeat=2)
+        for a, b in itertools.product([-2, -1, 1, 2], repeat=2)
+        if (a < 0) == (c1 == "successor")
+        and (b < 0) == (c2 == "predecessor")
+        or (a > 0) == (c1 == "successor")
+        and (b > 0) == (c2 == "predecessor")
+    ]
+
+    @pytest.mark.parametrize("c1, c2, lane_1, lane_2", CASES)
+    def test_connecting_road_meets_both(self, c1, c2, lane_1, lane_2):
+        road_1 = self._road(
+            1,
+            [4.0, 3.0],
+            [2.0, 3.5],
+            (-60, 0, 0) if c1 == "successor" else (0, 0, np.pi),
+        )
+        road_2 = self._road(
+            2,
+            [1.0, 1.5],
+            [5.0, 8.0],
+            (
+                (40, -40, -np.pi / 2)
+                if c2 == "predecessor"
+                else (40, -100, np.pi / 2)
+            ),
+        )
+        odr = xodr.OpenDrive("offset_side")
+        odr.add_road(road_1)
+        odr.add_road(road_2)
+        junction_creator = xodr.CommonJunctionCreator(100, "j", startnum=3)
+        junction_creator.add_incoming_road_cartesian_geometry(
+            road_1, 0.0, 0.0, 0.0, c1
+        )
+        junction_creator.add_incoming_road_cartesian_geometry(
+            road_2, 40.0, -40.0, np.pi / 2, c2
+        )
+        junction_creator.add_connection(1, 2, lane_1, lane_2)
+        odr.add_junction_creator(junction_creator)
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            odr.adjust_roads_and_lanes()
+        assert [
+            str(w.message) for w in record if "do not meet" in str(w.message)
+        ] == []

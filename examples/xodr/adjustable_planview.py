@@ -73,6 +73,9 @@ class Scenario(ScenarioGenerator):
         ## Adjust initial positions of the roads looking at succ-pred logic
         odr.adjust_roads_and_lanes()
 
+        # adjust the broken roadmarks so they continue between roads
+        odr.adjust_roadmarks()
+
         return odr
 
 

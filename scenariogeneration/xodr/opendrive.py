@@ -58,7 +58,6 @@ from .signals_objects import (
 )
 from .road_linkers import RoadBuilder as _RoadBuilder
 from .road_linkers import BaseAdjusterFactory as _BaseAdjusterFactory
-from .road_linkers import RoadBuilder as _RoadBuilder
 from .road_linkers import adjust_by_priority as _adjust_by_priority
 from .utils import XodrBase, get_lane_sec_and_s_for_lane_calc
 
@@ -1573,6 +1572,11 @@ class OpenDrive(XodrBase):
         with an AdjustablePlanview are created once a road is placed on
         both of their sides.
 
+        Afterwards every pair of linked roads is checked, and a warning is
+        given for each pair that does not meet, for example where roads form
+        a loop that does not close, or between roads that both have a fixed
+        start point.
+
         The connections are handled by the classes in `road_linkers`.
 
         Returns
@@ -1619,6 +1623,14 @@ class OpenDrive(XodrBase):
                 raise UndefinedRoadNetwork(
                     "Roads are either missing successor, or predecessor to connect to the roads, \n if the roads are disconnected, please add a start position for one of the planviews."
                 )
+
+        # roads placed from one neighbor can still miss another one, e.g. at
+        # the end of a loop, or two roads with fixed start points; both
+        # roads of a pair report the same message
+        for problem in dict.fromkeys(
+            problem for adjuster in adjusters for problem in adjuster.check()
+        ):
+            warn(problem)
 
     def adjust_elevations(self) -> None:
         """Adjust the elevation and superelevation profiles of all roads.

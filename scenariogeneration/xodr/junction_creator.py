@@ -1261,8 +1261,11 @@ class CommonJunctionCreator:
         pred_lane_offset = np.sign(lane_one_id) * (abs(lane_one_id) - 1)
         if self._get_connection_type(idx1) == "predecessor":
             pred_lane_offset = -pred_lane_offset
+        # a negative lane offset is on the right of the connecting road, at
+        # both ends: the right lanes of a road the connecting road starts
+        # from, or leads into with its start, lie on its right
         succ_lane_offset = np.sign(lane_two_id) * (abs(lane_two_id) - 1)
-        if self._get_connection_type(idx2) == "predecessor":
+        if self._get_connection_type(idx2) == "successor":
             succ_lane_offset = -succ_lane_offset
 
         tmp_junc_road.add_predecessor(
