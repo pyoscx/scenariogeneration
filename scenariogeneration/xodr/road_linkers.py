@@ -1,3 +1,41 @@
+"""Connects the roads of an OpenDRIVE road network.
+
+OpenDrive.adjust_startpoints, adjust_elevations and adjust_roadmarks use
+the classes in this module; they are not part of the public API.
+
+Structure
+---------
+- RoadBuilder creates one BaseAdjusterFactory per road, with its road links
+  and the roads reached through its junctions (the roads of a direct
+  junction, the connecting roads of a common junction).
+- BaseAdjusterFactory creates the adjusters of its road, one method per
+  thing to adjust: the planview (create_road_adjusters), the
+  superelevation, the elevation and the broken roadmarks.
+- A _Connection holds one joint between two roads, described by a
+  ConnectionLayout (which ends meet, and whether it is a direct junction).
+  It gives the pose, the profile and the roadmarks one road continues from
+  the other; the lateral shift between the roads comes from an
+  _OffsetCalculator (normal roads, common junction or direct junction).
+  _SideConnection is a _Connection seen from one road.
+
+Adjusters
+---------
+- planview: SimpleRoadAdjuster places a road from a placed neighbor and
+  its neighbors from it; AdjustableRoadAdjuster creates an
+  AdjustablePlanview road once a neighbor on each side is placed (from
+  _AdjustableData). OpenDrive.adjust_startpoints runs all of them until
+  every road is placed, and then warns about linked roads that do not meet
+  (check()).
+- profiles and roadmarks: ElevationRoadAdjuster and RoadmarkRoadAdjuster
+  only adjust their own road, from its adjusted neighbors. In a network
+  with loops the order matters, so adjust_by_priority adjusts one road at a
+  time, the one with the best priority() first (normal roads before
+  connecting roads), and warns about what does not match (check()).
+
+Value types (Pose, Contact, Profile, LaneBoundary, ContinuedLine) are
+passed between the classes instead of tuples.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

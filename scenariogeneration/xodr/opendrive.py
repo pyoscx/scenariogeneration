@@ -727,7 +727,11 @@ class Road(XodrBase):
         contact_point : ContactPoint, optional
             The contact point of the link. Default is None.
         lane_offset : int, optional
-            The lane offset for the successor. Default is 0.
+            The number of lanes the road is shifted sideways at its end
+            relative to the successor, used when the roads do not have their
+            lanes aligned (e.g. a connecting road that starts at the second
+            lane of a road). A negative offset is on the right side of this
+            road, at both its start and its end. Default is 0.
 
         Returns
         -------
@@ -770,7 +774,11 @@ class Road(XodrBase):
         contact_point : ContactPoint, optional
             The contact point of the link. Default is None.
         lane_offset : int, optional
-            The lane offset for the predecessor. Default is 0.
+            The number of lanes the road is shifted sideways at its start
+            relative to the predecessor, used when the roads do not have their
+            lanes aligned (e.g. a connecting road that starts at the second
+            lane of a road). A negative offset is on the right side of this
+            road, at both its start and its end. Default is 0.
 
         Returns
         -------
