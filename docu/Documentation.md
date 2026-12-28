@@ -86,39 +86,75 @@ The __xodr__ module is also a xml generator, similar to the __xosc__ module. How
 
 The most important automation functionality is the *adjust_roads_and_lanes* method of the *OpenDRIVE* class, which does two main things:
 
-1. **Patch all Geometries and Roads Together** This is done on two levels: the "RoadNetwork" level and the "PlanView" level. At the RoadNetwork level all defined roads are patched consecutively, and this is possible only if the "predecessor/successor" attributes of the roads have been set. This is done either by: fixing the first road added to (0,0,0) and patch all other roads to that one, or localize if any PlanView(s) created has a manually added start point (e.g. if multiple roads are not connected via predecessor/successor). At the PlanView level, instead all geometries are patched together creating one continuous road, based at its start point. See the [highway_example](examples/xodr/highway_example.html) for an example showing how to work on the RoadNetwork level and [multiple_geometries_one_road](examples/xodr/multiple_geometries_one_road.html) for the PlanView level.
-
-__NOTE:__ *adjust_roads_and_lanes* will assume that the heading is continuous between different geometries and roads.
+1. **Patch all Geometries and Roads Together** This is done on two levels: the "RoadNetwork" level and the "PlanView" level. At the PlanView level all geometries of a road are patched together creating one continuous road, based at its start point. At the RoadNetwork level the roads are placed relative to each other, which is only possible if the "predecessor/successor" attributes of the roads have been set (directly, or by a junction or a JunctionCreator). See the [highway_example](examples/xodr/highway_example.html) for an example showing how to work on the RoadNetwork level and [multiple_geometries_one_road](examples/xodr/multiple_geometries_one_road.html) for the PlanView level.
 
 2. **Create Lane Linking** At this step the algorithm tries to link the lanes between roads. Normally this requires the same number of lanes in the connecting roads, but if the roads have a different amount of lanes, (should only be done in a junction!), the algorithm handles this case by adding offsets when defining the predecessor/successor attributes (see example: [highway_example](examples/xodr/highway_example.html), or [direct_junction_exit](examples/xodr/direct_junction_exit.html))
 
-__NOTE:__ No real sanity check is made with the *adjust_roads_and_lanes* method, hence the resulting road might be very strange if the inputs are "wrong".
+The placement of the roads (*adjust_startpoints*, called by *adjust_roads_and_lanes*) works like this:
 
-In some cases the patching might be wrong when different lane widths are preset, however some functionality is however automated and examples of this can be seen in [road_with_changing_lane_width](examples/xodr/road_with_changing_lane_width.html), or [junction_with_varying_lane_widths](examples/xodr/junction_with_varying_lane_widths.html))
+1. All roads with a manually set start point (*set_start_point* on the PlanView) are placed first. If no road has one, the first normal road (not a connecting road, and not an AdjustablePlanview) added to the *OpenDrive* is placed at (0,0,0).
+2. Every other road is placed from a neighbor that is already placed, and in turn places its own neighbors, until all roads are placed. A neighbor can be a road link, a connecting road of a common junction, or a road of a direct junction. The road is put where the neighbor ends (or starts), with the heading turned if the roads meet head on (end to end, or start to start).
+3. If the neighbors do not have their lanes aligned, the road is moved sideways by the widths of the lanes that are skipped:
+    - *lane_offset* on a predecessor/successor (e.g. a connecting road in a junction that starts at the second lane of a road). A negative offset is on the right side of the road that has the offset, at both its start and its end.
+    - direct junctions, where the roads are aligned on the lanes that continue (e.g. a highway exit).
+    
+    The widths are taken where the roads meet, so lanes changing width along a road are handled.
+4. A road with an AdjustablePlanview is created once a road is placed on both of its sides (see below).
+5. Finally every pair of linked roads is checked, and a warning is given for each pair that does not meet (position or heading). This happens for example if the roads form a loop that does not close, or if two linked roads both have a manually set start point.
+
+An error (*UndefinedRoadNetwork*) is raised if some roads cannot be reached from a placed road; if the network has several parts that are not connected, each part needs a road with a start point. *MixingDrivingDirection* is raised if the links of two roads contradict each other.
+
+__NOTE:__ *adjust_roads_and_lanes* will assume that the heading is continuous between different geometries and roads.
+
+Some functionality for different lane widths is automated, examples of this can be seen in [road_with_changing_lane_width](examples/xodr/road_with_changing_lane_width.html), or [junction_with_varying_lane_widths](examples/xodr/junction_with_varying_lane_widths.html))
 
 #### AdjustablePlanview
 
 When a complex geometry needs to be put together in a loop, it might be very difficult to determine the exact geometry of one of the geometries (especially if any geometry contains a Spiral). For this purpose the AdjustablePlanview is implemented and can be used (via pyclothoids) to create a nice road connecting two other roads.
 
+The road is created when a neighbor on each side is placed. Both sides can be a road link or a junction (common or direct); for a junction, the first placed road reached through it is used. The lanes come from the lane definitions given to the AdjustablePlanview, or else from the two neighbors (with a lane merge or split if they have different numbers of lanes).
+
 An example of this can be seen in [adjustable_planview](exampels/xodr/adjustable_planview.html)
 
-__NOTE:__ If the adjustable_geometry is connected to a common junction, the junction has to be a predecessor of the road with the AdjustablePlanview.
-
-
 ### Automatic adjustment of roadmarks
-When patching a number of roads together, either directly or via junctions, the roadmarks (if of type broken) has to be adjusted in order to have roadmarks with the same distance. This can be done with the *adjust_roadmark* method.
-The *adjust_roadmark* method will adjust the first road added to the *OpenDrive* object first, then adjust all roads according to the lane markings based on that road.
+When patching a number of roads together, either directly or via junctions, the roadmarks (if of type broken) has to be adjusted in order to have roadmarks with the same distance. This can be done with the *adjust_roadmarks* method.
 
-This is done by adding a new *soffset* to all roadmarks, and if a roadmark is cut between lanesections an explicit line will be added to fill the gap in the beginning of a lanesection making it complete.
+A broken line continues a line of a neighboring road (or lanesection) if they lie on the same lane boundary and have the same length and space. The types handled are broken, broken_broken, solid_broken and broken_solid; lanes with several roadmarks along the road are left as they are. The pattern is continued by setting a new *soffset* on the line, and if a mark is cut at the start of a lanesection an explicit line is added for the part of the mark that is missing.
+
+The order is:
+
+1. The first normal road added to the *OpenDrive* starts with a mark at its start.
+2. After that one road at a time is adjusted, continuing the lines of an adjusted neighbor, in this order of preference:
+    1. a normal road next to an adjusted normal road (road links and direct junctions),
+    2. a connecting road of a common junction,
+    3. a normal road that is only reached through a junction.
+
+    This way a pattern breaks inside a junction rather than along a road.
+3. Parts of the network that are not connected to the first road start the same way as the first road.
+
+A broken line has only one free parameter (where its pattern starts), so a road can only continue its neighbors at one end. If the roads form a loop, the road closing the loop may not match at its other end; a warning is given for every such road.
 
 __NOTE:__ All roads has to be fixed (using *adjust_roads_and_lanes*) before the roadmarks can be adjusted.
 
 ### Automatic creation of elevations
 If some roads has a defined elevation or superelevation profile, the rest can be automaically be calculated based on the ones that have an elevation. This is done by first calculating superelevation and after that elevations (since superelevations might give rise to elevations). This is enabled by the method *adjust_elevations*.
 
-__NOTE:__ This functionality tries to fit elevations if the neighboring roads have elevations, if only one has, it will copy it. This means that depending on the road network the solution is dependent on the order roads are added.
+__NOTE:__ All roads has to be fixed (using *adjust_roads_and_lanes*) before the elevations can be adjusted.
 
-__NOTE:__ For common junctions it will try to create elevations, however this will yeild very strange crossings, so please set the elevation in your crossings beforehand. (This is solved in OpenDRIVE 1.8 but not implemented in scenariogeneration)
+Roads that already have an elevation or superelevation keep it. The other roads are adjusted one at a time, in this order of preference:
+
+1. a normal road with adjusted neighbors on both sides,
+2. a normal road with an adjusted neighbor on one side,
+3. a connecting road with adjusted neighbors on both sides,
+4. a connecting road with an adjusted neighbor on one side.
+
+A road with neighbors on both sides gets a profile fitted to both (matching height and slope); a road with a neighbor on one side only continues that side (a straight line for elevation, a constant for superelevation). Since normal roads go first, connecting roads are fitted between their incoming roads. Lateral offsets in junctions are taken into account: a road placed beside the reference line of its neighbor gets the height of the neighbor's surface at that point (from the neighbor's elevation, superelevation and the offset).
+
+If no road has an elevation, but some road has a superelevation and two connected roads are laterally offset, the first normal road gets a zero elevation to start from.
+
+A warning is given for roads that could not be adjusted, and for roads whose profile cannot match all their neighbors (e.g. a road with two neighbors on the same side that already have different elevations).
+
+__NOTE:__ For common junctions the result is still an approximation, a connecting road only follows its own reference line, so please set the elevation in your crossings beforehand if the crossing roads are not flat. (This is solved in OpenDRIVE 1.8 but not implemented in scenariogeneration)
 
 An example of elevation automation can be seen in [super_elevation_automation_example](exampels/xodr/super_elevation_automation_example.html)
 

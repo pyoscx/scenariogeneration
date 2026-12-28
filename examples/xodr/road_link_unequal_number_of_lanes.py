@@ -66,6 +66,9 @@ class Scenario(ScenarioGenerator):
             road_first, road_second, link_lane_ids_first, link_lane_ids_second
         )
 
+        # adjust the broken roadmarks so they continue between roads
+        odr.adjust_roadmarks()
+
         return odr
 
 

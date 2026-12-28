@@ -263,6 +263,9 @@ class Scenario(ScenarioGenerator):
 
         # write the OpenDRIVE file as xodr using current script name
 
+        # adjust the broken roadmarks so they continue between roads
+        odr.adjust_roadmarks()
+
         return odr
 
 

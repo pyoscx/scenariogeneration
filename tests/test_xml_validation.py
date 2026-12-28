@@ -285,6 +285,7 @@ def test_xosc_schema_validation(params, test_folder):
         "super_elevation_automation_example",
         "road_with_speed_signs",
         "roadworks_permanent_temporary_layers",
+        "all_possible_connections",
     ],
 )
 def test_ODR(tmpdir, python_file):
