@@ -129,24 +129,56 @@ class Scenario(ScenarioGenerator):
         road6 = two_way_road(40, 6)
         road7 = two_way_road(60, 7)  # defined from the junction to the north
         road8 = two_way_road(60, 8)  # defined from the south to the junction
-        road13 = two_way_road(40, 13)  # defined from the north east to the junction
+        road13 = two_way_road(
+            40, 13
+        )  # defined from the north east to the junction
         road9 = two_way_road(40, 9)  # defined from junction 110 to the west
         road10 = two_way_road(50, 10)  # defined from the east to the junction
         road11 = two_way_road(60, 11)  # defined from the north to the junction
-        road14 = two_way_road(120, 14)  # defined from the junction to the south
-        road15 = two_way_road(40, 15)  # defined from the junction to the north east
+        road14 = two_way_road(
+            120, 14
+        )  # defined from the junction to the south
+        road15 = two_way_road(
+            40, 15
+        )  # defined from the junction to the north east
         road6.add_successor(ROAD, 9, END)
         road9.add_successor(ROAD, 6, END)
-        roads += [road6, road7, road8, road13, road9, road10, road11, road14, road15]
+        roads += [
+            road6,
+            road7,
+            road8,
+            road13,
+            road9,
+            road10,
+            road11,
+            road14,
+            road15,
+        ]
 
         # local coordinates of the junctions, the headings point into the junction
-        north_east = (20 + 20 * np.cos(np.pi / 4), 20 * np.sin(np.pi / 4), -3 * np.pi / 4)
-        junction100 = xodr.CommonJunctionCreator(100, "junction 100", startnum=100)
-        junction100.add_incoming_road_cartesian_geometry(road5, 0, 0, 0, "successor")
-        junction100.add_incoming_road_cartesian_geometry(road6, 40, 0, np.pi, "predecessor")
-        junction100.add_incoming_road_cartesian_geometry(road7, 20, 20, -np.pi / 2, "predecessor")
-        junction100.add_incoming_road_cartesian_geometry(road8, 20, -20, np.pi / 2, "successor")
-        junction100.add_incoming_road_cartesian_geometry(road13, *north_east, "successor")
+        north_east = (
+            20 + 20 * np.cos(np.pi / 4),
+            20 * np.sin(np.pi / 4),
+            -3 * np.pi / 4,
+        )
+        junction100 = xodr.CommonJunctionCreator(
+            100, "junction 100", startnum=100
+        )
+        junction100.add_incoming_road_cartesian_geometry(
+            road5, 0, 0, 0, "successor"
+        )
+        junction100.add_incoming_road_cartesian_geometry(
+            road6, 40, 0, np.pi, "predecessor"
+        )
+        junction100.add_incoming_road_cartesian_geometry(
+            road7, 20, 20, -np.pi / 2, "predecessor"
+        )
+        junction100.add_incoming_road_cartesian_geometry(
+            road8, 20, -20, np.pi / 2, "successor"
+        )
+        junction100.add_incoming_road_cartesian_geometry(
+            road13, *north_east, "successor"
+        )
         # road 100: straight, all lanes
         junction100.add_connection(5, 6)
         # road 101: right turn between the outer lanes (lane offsets)
@@ -160,12 +192,24 @@ class Scenario(ScenarioGenerator):
         junction100.add_connection(7, 8)
         junction100.add_connection(8, 13)
 
-        junction110 = xodr.CommonJunctionCreator(110, "junction 110", startnum=110)
-        junction110.add_incoming_road_cartesian_geometry(road9, 0, 0, 0, "predecessor")
-        junction110.add_incoming_road_cartesian_geometry(road10, 40, 0, np.pi, "successor")
-        junction110.add_incoming_road_cartesian_geometry(road11, 20, 20, -np.pi / 2, "successor")
-        junction110.add_incoming_road_cartesian_geometry(road14, 20, -20, np.pi / 2, "predecessor")
-        junction110.add_incoming_road_cartesian_geometry(road15, *north_east, "predecessor")
+        junction110 = xodr.CommonJunctionCreator(
+            110, "junction 110", startnum=110
+        )
+        junction110.add_incoming_road_cartesian_geometry(
+            road9, 0, 0, 0, "predecessor"
+        )
+        junction110.add_incoming_road_cartesian_geometry(
+            road10, 40, 0, np.pi, "successor"
+        )
+        junction110.add_incoming_road_cartesian_geometry(
+            road11, 20, 20, -np.pi / 2, "successor"
+        )
+        junction110.add_incoming_road_cartesian_geometry(
+            road14, 20, -20, np.pi / 2, "predecessor"
+        )
+        junction110.add_incoming_road_cartesian_geometry(
+            road15, *north_east, "predecessor"
+        )
         # road 110: straight, all lanes
         junction110.add_connection(9, 10)
         # road 111: right turn between the outer lanes (lane offsets)
@@ -243,7 +287,16 @@ class Scenario(ScenarioGenerator):
         junction207.add_connection(road26, road27, 1, -2)
 
         roads += [road16, road17, road18, road19]
-        roads += [road20, road21, road22, road23, road24, road25, road26, road27]
+        roads += [
+            road20,
+            road21,
+            road22,
+            road23,
+            road24,
+            road25,
+            road26,
+            road27,
+        ]
         junction_creators = [junction100, junction110] + [
             junction200,
             junction201,
@@ -258,7 +311,11 @@ class Scenario(ScenarioGenerator):
         # ---------------- Part 4: AdjustablePlanviews between roads that are placed
         # road 30: from the end of road 21 to the start of road 18
         road30 = xodr.create_road(
-            xodr.AdjustablePlanview(), 30, left_lanes=None, right_lanes=None, center_road_mark=None
+            xodr.AdjustablePlanview(),
+            30,
+            left_lanes=None,
+            right_lanes=None,
+            center_road_mark=None,
         )
         road30.add_predecessor(ROAD, 21, END)
         road30.add_successor(ROAD, 18, START)
@@ -267,7 +324,11 @@ class Scenario(ScenarioGenerator):
 
         # road 31: from the start of road 23 to the end of road 15
         road31 = xodr.create_road(
-            xodr.AdjustablePlanview(), 31, left_lanes=None, right_lanes=None, center_road_mark=None
+            xodr.AdjustablePlanview(),
+            31,
+            left_lanes=None,
+            right_lanes=None,
+            center_road_mark=None,
         )
         road31.add_predecessor(ROAD, 23, START)
         road31.add_successor(ROAD, 15, END)

@@ -186,6 +186,7 @@ class TestPreSuc:
         main.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.end)
         suc.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
         return pre, main, suc
+
     @pytest.fixture
     def junction_roads(self):
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
@@ -350,6 +351,7 @@ class TestSucPre:
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
         return pre, main, suc
+
     def test_no_set_geom(self, roads):
         pre, main, suc = roads
         factory = BaseAdjusterFactory(main, pre, suc)
@@ -609,7 +611,6 @@ class TestSucSuc:
 
 class TestAdjustablePlanView:
 
-
     @pytest.fixture
     def roads_suc_pre(self):
         """-pre->|-adjustable->|-suc->"""
@@ -633,7 +634,6 @@ class TestAdjustablePlanView:
         main.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start)
         suc.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
         return pre, main, suc
-
 
     @pytest.fixture
     def roads_pre_suc(self):
@@ -659,14 +659,15 @@ class TestAdjustablePlanView:
         suc.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
         return pre, main, suc
 
-
-
-    @pytest.mark.parametrize("roads", [
-        'roads_suc_suc',
-        'roads_pre_suc',
-        'roads_suc_pre',
-        'roads_pre_pre',
-    ])
+    @pytest.mark.parametrize(
+        "roads",
+        [
+            "roads_suc_suc",
+            "roads_pre_suc",
+            "roads_suc_pre",
+            "roads_pre_pre",
+        ],
+    )
     def test_adjustable_planview_not_both_set(self, request, roads):
         pre, main, suc = request.getfixturevalue(roads)
         suc.planview.set_start_point(10, 0, 0)
@@ -675,13 +676,18 @@ class TestAdjustablePlanView:
         adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 0
 
-    @pytest.mark.parametrize("roads,pre_from_end,suc_from_end", [
-        ('roads_suc_suc',True,True),
-        ('roads_pre_suc',False,True),
-        ('roads_suc_pre',True,False),
-        ('roads_pre_pre',False,False),
-    ])
-    def test_adjustable_planview_both_set(self, request, roads,pre_from_end,suc_from_end):
+    @pytest.mark.parametrize(
+        "roads,pre_from_end,suc_from_end",
+        [
+            ("roads_suc_suc", True, True),
+            ("roads_pre_suc", False, True),
+            ("roads_suc_pre", True, False),
+            ("roads_pre_pre", False, False),
+        ],
+    )
+    def test_adjustable_planview_both_set(
+        self, request, roads, pre_from_end, suc_from_end
+    ):
         pre, main, suc = request.getfixturevalue(roads)
         pre.planview.set_start_point(0, 0, 0)
         pre.planview.adjust_geometries()
@@ -691,8 +697,12 @@ class TestAdjustablePlanView:
         adjuster = factory.create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         assert not isinstance(main.planview, xodr.AdjustablePlanview)
-        assert adjuster.predecessor_data.layout == ConnectionLayout(False, pre_from_end)
-        assert adjuster.successor_data.layout == ConnectionLayout(True, suc_from_end)
+        assert adjuster.predecessor_data.layout == ConnectionLayout(
+            False, pre_from_end
+        )
+        assert adjuster.successor_data.layout == ConnectionLayout(
+            True, suc_from_end
+        )
 
     def test_adjustable_suc_suc(self, roads_suc_suc):
         pre, main, suc = roads_suc_suc
@@ -726,7 +736,6 @@ class TestAdjustablePlanView:
             main.planview.get_end_point(), (40, 0, 0)
         )
 
-
     def test_adjustable_pre_suc(self, roads_pre_suc):
         pre, main, suc = roads_pre_suc
         pre.planview.set_start_point(10, 0, np.pi)
@@ -742,7 +751,6 @@ class TestAdjustablePlanView:
         np.testing.assert_almost_equal(
             main.planview.get_end_point(), (30, 0, 0)
         )
-
 
     def test_adjustable_pre_pre(self, roads_pre_pre):
         pre, main, suc = roads_pre_pre
@@ -766,7 +774,9 @@ class TestAdjustablePlanView:
         pre.planview.adjust_geometries()
         suc.planview.set_start_point(40, 0, 0)
         suc.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
+        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[
+            0
+        ]
         assert adjuster.adjust_roads() == 1
         # second call must not rebuild the road or count it again
         assert adjuster.adjust_roads() == 0
@@ -789,7 +799,9 @@ class TestAdjustablePlanView:
         pre.planview.adjust_geometries()
         suc.planview.set_start_point(40, 5, 0)
         suc.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
+        adjuster = BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[
+            0
+        ]
         assert adjuster.adjust_roads() == 1
         lanesection = main.lanes.lanesections[0]
         assert len(lanesection.leftlanes) == 2
@@ -856,7 +868,6 @@ class TestBuilder:
         # suc is not linked to junction 100
         with pytest.raises(xodr.UndefinedRoadNetwork):
             BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0]
-
 
     def test_create_road_adjuster_normal_roads(self):
         pre = xodr.create_road(xodr.Line(10), 0)
@@ -926,13 +937,12 @@ class TestBuilder:
         assert roadfactories[2].pre.id == main.id
 
 
-
-
-class TestAdjustersWithOffsets():
+class TestAdjustersWithOffsets:
     start_x = 0
     start_y = 0
     start_h = 0
-    def create_odr(self,pre,suc,main):
+
+    def create_odr(self, pre, suc, main):
         odr = xodr.OpenDrive("my road")
         odr.add_road(pre)
         odr.add_road(suc)
@@ -947,17 +957,16 @@ class TestAdjustersWithOffsets():
                 roads_adjusted += r.adjust_roads()
         return odr
 
-
     def get_roads_right_conn(self):
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
         main = xodr.create_road(
             xodr.Line(10), 1, road_type=100, right_lanes=1, left_lanes=0
         )
         suc = xodr.create_road(xodr.Line(20), 2, left_lanes=2, right_lanes=2)
-        return pre,main,suc
+        return pre, main, suc
 
     def prepre_suc_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
 
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
@@ -969,12 +978,12 @@ class TestAdjustersWithOffsets():
         suc.add_predecessor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = -1
         suc.lane_offset_pred["1"] = 1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def prepre_pre_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.start, lane_offset=1
@@ -986,12 +995,12 @@ class TestAdjustersWithOffsets():
         pre.lane_offset_pred["1"] = -1
         suc.lane_offset_pred["1"] = 1
 
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def presuc_suc_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.start, lane_offset=-1
@@ -1002,13 +1011,12 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
-
+        return self.create_odr(pre, suc, main)
 
     def presuc_pre_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.start, lane_offset=-1
@@ -1019,12 +1027,12 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucpre_suc_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=-1
@@ -1035,12 +1043,12 @@ class TestAdjustersWithOffsets():
         suc.add_predecessor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucpre_pre_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=-1
@@ -1051,12 +1059,12 @@ class TestAdjustersWithOffsets():
         suc.add_predecessor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucsuc_suc_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=1
@@ -1067,12 +1075,12 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_suc["1"] = -1
         suc.lane_offset_suc["1"] = 1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucsuc_pre_set_right_conn(self):
-        pre,main,suc = self.get_roads_right_conn()
+        pre, main, suc = self.get_roads_right_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=1
@@ -1083,12 +1091,9 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_suc["1"] = -1
         suc.lane_offset_suc["1"] = 1
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
-
-
-
+        return self.create_odr(pre, suc, main)
 
     def get_roads_left_conn(self):
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
@@ -1096,10 +1101,10 @@ class TestAdjustersWithOffsets():
             xodr.Line(10), 1, road_type=100, right_lanes=0, left_lanes=1
         )
         suc = xodr.create_road(xodr.Line(20), 2, left_lanes=2, right_lanes=2)
-        return pre,main,suc
+        return pre, main, suc
 
     def prepre_suc_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
 
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
@@ -1111,12 +1116,12 @@ class TestAdjustersWithOffsets():
         suc.add_predecessor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = -1
         suc.lane_offset_pred["1"] = 1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def prepre_pre_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.start, lane_offset=1
@@ -1128,12 +1133,12 @@ class TestAdjustersWithOffsets():
         pre.lane_offset_pred["1"] = -1
         suc.lane_offset_pred["1"] = 1
 
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def presuc_suc_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.start, lane_offset=-1
@@ -1144,13 +1149,12 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
-
+        return self.create_odr(pre, suc, main)
 
     def presuc_pre_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_predecessor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.start, lane_offset=-1
@@ -1161,12 +1165,12 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucpre_suc_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=-1
@@ -1177,12 +1181,12 @@ class TestAdjustersWithOffsets():
         suc.add_predecessor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucpre_pre_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=-1
@@ -1193,12 +1197,12 @@ class TestAdjustersWithOffsets():
         suc.add_predecessor(xodr.ElementType.junction, 100)
         pre.lane_offset_pred["1"] = 1
         suc.lane_offset_pred["1"] = -1
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucsuc_suc_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=1
@@ -1209,12 +1213,12 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_suc["1"] = -1
         suc.lane_offset_suc["1"] = 1
-        suc.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        suc.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         suc.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     def sucsuc_pre_set_left_conn(self):
-        pre,main,suc = self.get_roads_left_conn()
+        pre, main, suc = self.get_roads_left_conn()
         pre.add_successor(xodr.ElementType.junction, 100)
         main.add_predecessor(
             xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=1
@@ -1225,38 +1229,134 @@ class TestAdjustersWithOffsets():
         suc.add_successor(xodr.ElementType.junction, 100)
         pre.lane_offset_suc["1"] = -1
         suc.lane_offset_suc["1"] = 1
-        pre.planview.set_start_point(self.start_x,self.start_y,self.start_h)
+        pre.planview.set_start_point(self.start_x, self.start_y, self.start_h)
         pre.planview.adjust_geometries()
-        return self.create_odr(pre,suc,main)
+        return self.create_odr(pre, suc, main)
 
     _junction_cases = [
-        (prepre_pre_set_left_conn,[(0.0, 0.0, 0.0),(0.0, -3.0, 3.141592653589793),(-10.0, 0.00, 3.141592653589793)]),
-        (sucpre_pre_set_left_conn,[(0.0,0.0,0.0),(10.0,3.0,0.0),(20.0,0.0,0.0)]),
-        (presuc_pre_set_left_conn,[(0.0, 0.0, 0.0), (0.0, -3.0, 3.141592653589793), (-30.0, 0.0, 0.0)]),
-        (sucsuc_pre_set_left_conn,[(0.0, 0.0, 0.0),(10.0, 3.0, 0.0),(40.0, 0.0, 3.141592653589793)]),
-        (prepre_suc_set_left_conn,[(-10.0, 0.0, 3.141592653589793),(-10.0, 3.0, 0.0),(0.0, 0.0, 0.0)]),
-        (sucpre_suc_set_left_conn,[(-20.0, 0.0, 0.0),(-10.0, 3, 0.0),(0.0, 0.0, 0.0)]),
-        (presuc_suc_set_left_conn,[(30.0, 0.0, 0.0),(30.0, -3.0, 3.141592653589793),(0.0, 0.0, 0.0)]),
-        (sucsuc_suc_set_left_conn,[(40.0, 0.0, 3.141592653589793),(30.0, -3.0, 3.141592653589793),(0.0, 0.0, 0.0)]),
-        (prepre_pre_set_right_conn,[(0.0, 0.0, 0.0),(0.0, 3.0, 3.141592653589793),(-10.0, 0.00, 3.141592653589793)]),
-        (sucpre_pre_set_right_conn,[(0.0,0.0,0.0),(10.0,-3.0,0.0),(20.0,0.0,0.0)]),
-        (presuc_pre_set_right_conn,[(0.0, 0.0, 0.0), (0.0, 3.0, 3.141592653589793), (-30.0, 0.0, 0.0)]),
-        (sucsuc_pre_set_right_conn,[(0.0, 0.0, 0.0),(10.0, -3.0, 0.0),(40.0, 0.0, 3.141592653589793)]),
-        (prepre_suc_set_right_conn,[(-10.0, 0.0, 3.141592653589793),(-10.0, -3.0, 0.0),(0.0, 0.0, 0.0)]),
-        (sucpre_suc_set_right_conn,[(-20.0, 0.0, 0.0),(-10.0, -3, 0.0),(0.0, 0.0, 0.0)]),
-        (presuc_suc_set_right_conn,[(30.0, 0.0, 0.0),(30.0, 3.0, 3.141592653589793),(0.0, 0.0, 0.0)]),
-        (sucsuc_suc_set_right_conn,[(40.0, 0.0, 3.141592653589793),(30.0, 3.0, 3.141592653589793),(0.0, 0.0, 0.0)])
+        (
+            prepre_pre_set_left_conn,
+            [
+                (0.0, 0.0, 0.0),
+                (0.0, -3.0, 3.141592653589793),
+                (-10.0, 0.00, 3.141592653589793),
+            ],
+        ),
+        (
+            sucpre_pre_set_left_conn,
+            [(0.0, 0.0, 0.0), (10.0, 3.0, 0.0), (20.0, 0.0, 0.0)],
+        ),
+        (
+            presuc_pre_set_left_conn,
+            [
+                (0.0, 0.0, 0.0),
+                (0.0, -3.0, 3.141592653589793),
+                (-30.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            sucsuc_pre_set_left_conn,
+            [
+                (0.0, 0.0, 0.0),
+                (10.0, 3.0, 0.0),
+                (40.0, 0.0, 3.141592653589793),
+            ],
+        ),
+        (
+            prepre_suc_set_left_conn,
+            [
+                (-10.0, 0.0, 3.141592653589793),
+                (-10.0, 3.0, 0.0),
+                (0.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            sucpre_suc_set_left_conn,
+            [(-20.0, 0.0, 0.0), (-10.0, 3, 0.0), (0.0, 0.0, 0.0)],
+        ),
+        (
+            presuc_suc_set_left_conn,
+            [
+                (30.0, 0.0, 0.0),
+                (30.0, -3.0, 3.141592653589793),
+                (0.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            sucsuc_suc_set_left_conn,
+            [
+                (40.0, 0.0, 3.141592653589793),
+                (30.0, -3.0, 3.141592653589793),
+                (0.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            prepre_pre_set_right_conn,
+            [
+                (0.0, 0.0, 0.0),
+                (0.0, 3.0, 3.141592653589793),
+                (-10.0, 0.00, 3.141592653589793),
+            ],
+        ),
+        (
+            sucpre_pre_set_right_conn,
+            [(0.0, 0.0, 0.0), (10.0, -3.0, 0.0), (20.0, 0.0, 0.0)],
+        ),
+        (
+            presuc_pre_set_right_conn,
+            [
+                (0.0, 0.0, 0.0),
+                (0.0, 3.0, 3.141592653589793),
+                (-30.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            sucsuc_pre_set_right_conn,
+            [
+                (0.0, 0.0, 0.0),
+                (10.0, -3.0, 0.0),
+                (40.0, 0.0, 3.141592653589793),
+            ],
+        ),
+        (
+            prepre_suc_set_right_conn,
+            [
+                (-10.0, 0.0, 3.141592653589793),
+                (-10.0, -3.0, 0.0),
+                (0.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            sucpre_suc_set_right_conn,
+            [(-20.0, 0.0, 0.0), (-10.0, -3, 0.0), (0.0, 0.0, 0.0)],
+        ),
+        (
+            presuc_suc_set_right_conn,
+            [
+                (30.0, 0.0, 0.0),
+                (30.0, 3.0, 3.141592653589793),
+                (0.0, 0.0, 0.0),
+            ],
+        ),
+        (
+            sucsuc_suc_set_right_conn,
+            [
+                (40.0, 0.0, 3.141592653589793),
+                (30.0, 3.0, 3.141592653589793),
+                (0.0, 0.0, 0.0),
+            ],
+        ),
     ]
 
     @pytest.mark.parametrize("network,expected", _junction_cases)
     def test_junction_connections(self, network, expected):
         odr = network(self)
         final_assert = True
-        road_names = ["pre","main","suc"]
+        road_names = ["pre", "main", "suc"]
         for i in range(3):
-            x,y,z = odr.roads[str(i)].planview.get_start_point()
+            x, y, z = odr.roads[str(i)].planview.get_start_point()
 
-            if not all(np.isclose((x,y,z),expected[i],atol=0.00001)):
+            if not all(np.isclose((x, y, z), expected[i], atol=0.00001)):
                 final_assert = False
                 print(f"{road_names[i]} is wrong , {y}({expected[i][1]})")
         assert final_assert
@@ -1273,37 +1373,40 @@ class TestAdjustersWithOffsets():
             ex, ey, eh = expected[i]
             np.testing.assert_allclose(
                 (x, y),
-                (ex * np.cos(theta) - ey * np.sin(theta), ex * np.sin(theta) + ey * np.cos(theta)),
+                (
+                    ex * np.cos(theta) - ey * np.sin(theta),
+                    ex * np.sin(theta) + ey * np.cos(theta),
+                ),
                 atol=1e-6,
             )
             assert np.isclose(np.cos(h - eh - theta), 1.0, atol=1e-9)
 
 
-class TestDirectAdjusters():
+class TestDirectAdjusters:
     @pytest.fixture
     def setup_with_right_lane(self):
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
         suc = xodr.create_road(xodr.Line(10), 2, left_lanes=0, right_lanes=1)
-        return pre,suc
+        return pre, suc
 
     @pytest.fixture
     def setup_with_left_lane(self):
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
         suc = xodr.create_road(xodr.Line(10), 2, left_lanes=1, right_lanes=0)
-        return pre,suc
-
+        return pre, suc
 
     @pytest.fixture
     def setup_with_both_lane(self):
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
         suc = xodr.create_road(xodr.Line(10), 2, left_lanes=1, right_lanes=1)
-        return pre,suc
+        return pre, suc
 
-
-
-
-    @pytest.mark.parametrize("neighbor_id,expected", [(2, (10, -3.0, 0)), (3, (10, 3.0, 0))])
-    def test_several_roads_in_direct_junction(self, setup_with_right_lane, neighbor_id, expected):
+    @pytest.mark.parametrize(
+        "neighbor_id,expected", [(2, (10, -3.0, 0)), (3, (10, 3.0, 0))]
+    )
+    def test_several_roads_in_direct_junction(
+        self, setup_with_right_lane, neighbor_id, expected
+    ):
         """pre is connected to two roads in the direct junction, each neighbor
         must get its own adjuster and offset"""
         pre, suc = setup_with_right_lane
@@ -1317,12 +1420,16 @@ class TestDirectAdjusters():
         suc2.pred_direct_junction[0] = 1
         pre.planview.adjust_geometries()
         neighbor = suc if neighbor_id == 2 else suc2
-        adjuster = BaseAdjusterFactory(main=pre, suc=neighbor).create_road_adjusters()[0]
+        adjuster = BaseAdjusterFactory(
+            main=pre, suc=neighbor
+        ).create_road_adjusters()[0]
         assert adjuster.successor_adjuster.layout == ConnectionLayout(
             main_from_end=True, neighbor_from_end=False, direct_junction=True
         )
         assert adjuster.adjust_roads() == 1
-        np.testing.assert_almost_equal(neighbor.planview.get_start_point(), expected)
+        np.testing.assert_almost_equal(
+            neighbor.planview.get_start_point(), expected
+        )
 
     def test_no_adjuster(self, setup_with_right_lane):
         """a neighbor that is not part of the direct junction gets no adjuster,
@@ -1334,7 +1441,9 @@ class TestDirectAdjusters():
         pre.succ_direct_junction[2] = 1
         suc.pred_direct_junction[0] = -1
         pre.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main=pre, suc=other).create_road_adjusters()[0]
+        adjuster = BaseAdjusterFactory(
+            main=pre, suc=other
+        ).create_road_adjusters()[0]
         assert adjuster.successor_adjuster is None
         assert adjuster.predecessor_adjuster is None
         assert adjuster.adjust_roads() == 0
@@ -1344,33 +1453,206 @@ class TestDirectAdjusters():
     # case: <how pre connects>_<how suc connects> to the direct junction, e.g. "suc_pre": pre's successor and suc's predecessor.
     # The offsets come from DirectJunctionCreator, the expected values are the result of the old algorithm
     # (OpenDrive.adjust_startpoints) on the same network.
-    @pytest.mark.parametrize("suc_lanes,case,fixed,fixed_start,expected_start,expected_end", [
-        ((0, 1), "suc_pre", "suc", (10, 0, 0), (0.0, 3.0, 0.0), (10.0, 3.0, 0.0)),
-        ((0, 1), "suc_pre", "pre", (0, 0, 0), (10.0, -3.0, 0.0), (20.0, -3.0, 0.0)),
-        ((0, 1), "pre_suc", "suc", (20, 0, np.pi), (10.0, -3.0, np.pi), (0.0, -3.0, np.pi)),
-        ((0, 1), "pre_suc", "pre", (0, 0, np.pi), (10.0, 3.0, np.pi), (0.0, 3.0, np.pi)),
-        ((0, 1), "suc_suc", "suc", (20, 0, np.pi), (0.0, -3.0, 0.0), (10.0, -3.0, 0.0)),
-        ((0, 1), "suc_suc", "pre", (0, 0, 0), (20.0, 3.0, np.pi), (10.0, 3.0, np.pi)),
-        ((0, 1), "pre_pre", "suc", (10, 0, 0), (10.0, 3.0, np.pi), (0.0, 3.0, np.pi)),
-        ((0, 1), "pre_pre", "pre", (10, 0, np.pi), (10.0, -3.0, 0.0), (20.0, -3.0, 0.0)),
-        ((1, 0), "suc_pre", "suc", (10, 0, 0), (0.0, -3.0, 0.0), (10.0, -3.0, 0.0)),
-        ((1, 0), "suc_pre", "pre", (0, 0, 0), (10.0, 3.0, 0.0), (20.0, 3.0, 0.0)),
-        ((1, 0), "pre_suc", "suc", (20, 0, np.pi), (10.0, 3.0, np.pi), (0.0, 3.0, np.pi)),
-        ((1, 0), "pre_suc", "pre", (0, 0, np.pi), (10.0, -3.0, np.pi), (0.0, -3.0, np.pi)),
-        ((1, 0), "suc_suc", "suc", (20, 0, np.pi), (0.0, 3.0, 0.0), (10.0, 3.0, 0.0)),
-        ((1, 0), "suc_suc", "pre", (0, 0, 0), (20.0, -3.0, np.pi), (10.0, -3.0, np.pi)),
-        ((1, 0), "pre_pre", "suc", (10, 0, 0), (10.0, -3.0, np.pi), (0.0, -3.0, np.pi)),
-        ((1, 0), "pre_pre", "pre", (10, 0, np.pi), (10.0, 3.0, 0.0), (20.0, 3.0, 0.0)),
-        ((1, 1), "suc_pre", "suc", (10, 0, 0), (0.0, 0.0, 0.0), (10.0, 0.0, 0.0)),
-        ((1, 1), "suc_pre", "pre", (0, 0, 0), (10.0, 0.0, 0.0), (20.0, 0.0, 0.0)),
-        ((1, 1), "pre_suc", "suc", (20, 0, np.pi), (10.0, 0.0, np.pi), (0.0, 0.0, np.pi)),
-        ((1, 1), "pre_suc", "pre", (0, 0, np.pi), (10.0, 0.0, np.pi), (0.0, 0.0, np.pi)),
-        ((1, 1), "suc_suc", "suc", (20, 0, np.pi), (0.0, 0.0, 0.0), (10.0, 0.0, 0.0)),
-        ((1, 1), "suc_suc", "pre", (0, 0, 0), (20.0, 0.0, np.pi), (10.0, 0.0, np.pi)),
-        ((1, 1), "pre_pre", "suc", (10, 0, 0), (10.0, 0.0, np.pi), (0.0, 0.0, np.pi)),
-        ((1, 1), "pre_pre", "pre", (10, 0, np.pi), (10.0, 0.0, 0.0), (20.0, 0.0, 0.0)),
-    ])
-    def test_direct_junction(self, suc_lanes, case, fixed, fixed_start, expected_start, expected_end):
+    @pytest.mark.parametrize(
+        "suc_lanes,case,fixed,fixed_start,expected_start,expected_end",
+        [
+            (
+                (0, 1),
+                "suc_pre",
+                "suc",
+                (10, 0, 0),
+                (0.0, 3.0, 0.0),
+                (10.0, 3.0, 0.0),
+            ),
+            (
+                (0, 1),
+                "suc_pre",
+                "pre",
+                (0, 0, 0),
+                (10.0, -3.0, 0.0),
+                (20.0, -3.0, 0.0),
+            ),
+            (
+                (0, 1),
+                "pre_suc",
+                "suc",
+                (20, 0, np.pi),
+                (10.0, -3.0, np.pi),
+                (0.0, -3.0, np.pi),
+            ),
+            (
+                (0, 1),
+                "pre_suc",
+                "pre",
+                (0, 0, np.pi),
+                (10.0, 3.0, np.pi),
+                (0.0, 3.0, np.pi),
+            ),
+            (
+                (0, 1),
+                "suc_suc",
+                "suc",
+                (20, 0, np.pi),
+                (0.0, -3.0, 0.0),
+                (10.0, -3.0, 0.0),
+            ),
+            (
+                (0, 1),
+                "suc_suc",
+                "pre",
+                (0, 0, 0),
+                (20.0, 3.0, np.pi),
+                (10.0, 3.0, np.pi),
+            ),
+            (
+                (0, 1),
+                "pre_pre",
+                "suc",
+                (10, 0, 0),
+                (10.0, 3.0, np.pi),
+                (0.0, 3.0, np.pi),
+            ),
+            (
+                (0, 1),
+                "pre_pre",
+                "pre",
+                (10, 0, np.pi),
+                (10.0, -3.0, 0.0),
+                (20.0, -3.0, 0.0),
+            ),
+            (
+                (1, 0),
+                "suc_pre",
+                "suc",
+                (10, 0, 0),
+                (0.0, -3.0, 0.0),
+                (10.0, -3.0, 0.0),
+            ),
+            (
+                (1, 0),
+                "suc_pre",
+                "pre",
+                (0, 0, 0),
+                (10.0, 3.0, 0.0),
+                (20.0, 3.0, 0.0),
+            ),
+            (
+                (1, 0),
+                "pre_suc",
+                "suc",
+                (20, 0, np.pi),
+                (10.0, 3.0, np.pi),
+                (0.0, 3.0, np.pi),
+            ),
+            (
+                (1, 0),
+                "pre_suc",
+                "pre",
+                (0, 0, np.pi),
+                (10.0, -3.0, np.pi),
+                (0.0, -3.0, np.pi),
+            ),
+            (
+                (1, 0),
+                "suc_suc",
+                "suc",
+                (20, 0, np.pi),
+                (0.0, 3.0, 0.0),
+                (10.0, 3.0, 0.0),
+            ),
+            (
+                (1, 0),
+                "suc_suc",
+                "pre",
+                (0, 0, 0),
+                (20.0, -3.0, np.pi),
+                (10.0, -3.0, np.pi),
+            ),
+            (
+                (1, 0),
+                "pre_pre",
+                "suc",
+                (10, 0, 0),
+                (10.0, -3.0, np.pi),
+                (0.0, -3.0, np.pi),
+            ),
+            (
+                (1, 0),
+                "pre_pre",
+                "pre",
+                (10, 0, np.pi),
+                (10.0, 3.0, 0.0),
+                (20.0, 3.0, 0.0),
+            ),
+            (
+                (1, 1),
+                "suc_pre",
+                "suc",
+                (10, 0, 0),
+                (0.0, 0.0, 0.0),
+                (10.0, 0.0, 0.0),
+            ),
+            (
+                (1, 1),
+                "suc_pre",
+                "pre",
+                (0, 0, 0),
+                (10.0, 0.0, 0.0),
+                (20.0, 0.0, 0.0),
+            ),
+            (
+                (1, 1),
+                "pre_suc",
+                "suc",
+                (20, 0, np.pi),
+                (10.0, 0.0, np.pi),
+                (0.0, 0.0, np.pi),
+            ),
+            (
+                (1, 1),
+                "pre_suc",
+                "pre",
+                (0, 0, np.pi),
+                (10.0, 0.0, np.pi),
+                (0.0, 0.0, np.pi),
+            ),
+            (
+                (1, 1),
+                "suc_suc",
+                "suc",
+                (20, 0, np.pi),
+                (0.0, 0.0, 0.0),
+                (10.0, 0.0, 0.0),
+            ),
+            (
+                (1, 1),
+                "suc_suc",
+                "pre",
+                (0, 0, 0),
+                (20.0, 0.0, np.pi),
+                (10.0, 0.0, np.pi),
+            ),
+            (
+                (1, 1),
+                "pre_pre",
+                "suc",
+                (10, 0, 0),
+                (10.0, 0.0, np.pi),
+                (0.0, 0.0, np.pi),
+            ),
+            (
+                (1, 1),
+                "pre_pre",
+                "pre",
+                (10, 0, np.pi),
+                (10.0, 0.0, 0.0),
+                (20.0, 0.0, 0.0),
+            ),
+        ],
+    )
+    def test_direct_junction(
+        self, suc_lanes, case, fixed, fixed_start, expected_start, expected_end
+    ):
         pre, suc = _direct_junction_pair(case, (2, 2), suc_lanes)
         fixed_road, free_road = (suc, pre) if fixed == "suc" else (pre, suc)
         fixed_road.planview.set_start_point(*fixed_start)
@@ -1380,8 +1662,12 @@ class TestDirectAdjusters():
         else:
             factory = BaseAdjusterFactory(main=suc, pre=pre)
         assert factory.create_road_adjusters()[0].adjust_roads() == 1
-        np.testing.assert_almost_equal(free_road.planview.get_start_point(), expected_start)
-        np.testing.assert_almost_equal(free_road.planview.get_end_point(), expected_end)
+        np.testing.assert_almost_equal(
+            free_road.planview.get_start_point(), expected_start
+        )
+        np.testing.assert_almost_equal(
+            free_road.planview.get_end_point(), expected_end
+        )
 
 
 def _direct_junction_pair(case: str, pre_lanes: tuple, suc_lanes: tuple):
@@ -1391,11 +1677,19 @@ def _direct_junction_pair(case: str, pre_lanes: tuple, suc_lanes: tuple):
     lanes on one side is connected to lane 2 of pre on the matching side, a suc
     road with lanes on both sides is connected to the common lanes (offset 0).
     """
-    pre = xodr.create_road(xodr.Line(10), 0, left_lanes=pre_lanes[0], right_lanes=pre_lanes[1])
-    suc = xodr.create_road(xodr.Line(10), 2, left_lanes=suc_lanes[0], right_lanes=suc_lanes[1])
+    pre = xodr.create_road(
+        xodr.Line(10), 0, left_lanes=pre_lanes[0], right_lanes=pre_lanes[1]
+    )
+    suc = xodr.create_road(
+        xodr.Line(10), 2, left_lanes=suc_lanes[0], right_lanes=suc_lanes[1]
+    )
     pre_end, suc_end = case.startswith("suc"), case.endswith("suc")
-    (pre.add_successor if pre_end else pre.add_predecessor)(xodr.ElementType.junction, 200)
-    (suc.add_successor if suc_end else suc.add_predecessor)(xodr.ElementType.junction, 200)
+    (pre.add_successor if pre_end else pre.add_predecessor)(
+        xodr.ElementType.junction, 200
+    )
+    (suc.add_successor if suc_end else suc.add_predecessor)(
+        xodr.ElementType.junction, 200
+    )
     creator = xodr.DirectJunctionCreator(200, "direct")
     if min(suc_lanes) > 0:
         creator.add_connection(pre, suc)
@@ -1424,14 +1718,20 @@ def test_direct_adjusters_rotated(case, lanes, fixed, theta):
         else:
             factory = BaseAdjusterFactory(main=suc, suc=pre)
         assert factory.create_road_adjusters()[0].adjust_roads() == 1
-        return free_road.planview.get_start_point(), free_road.planview.get_end_point()
+        return (
+            free_road.planview.get_start_point(),
+            free_road.planview.get_end_point(),
+        )
 
     reference = run(0)
     rotated = run(theta)
     for (rx, ry, rh), (x, y, h) in zip(reference, rotated):
         np.testing.assert_allclose(
             (x, y),
-            (rx * np.cos(theta) - ry * np.sin(theta), rx * np.sin(theta) + ry * np.cos(theta)),
+            (
+                rx * np.cos(theta) - ry * np.sin(theta),
+                rx * np.sin(theta) + ry * np.cos(theta),
+            ),
             atol=1e-6,
         )
         assert np.isclose(np.cos(h - rh - theta), 1.0, atol=1e-9)
@@ -1450,8 +1750,13 @@ def _road_with_lane_sections(road_id, sections, length=10, road_type=-1):
     pv.add_geometry(xodr.Line(length))
     lanes = xodr.Lanes()
     for s_start, left, right in sections:
-        lanesection = xodr.LaneSection(s_start, xodr.standard_lane(rm=xodr.std_roadmark_solid()))
-        for records, add in ((left, lanesection.add_left_lane), (right, lanesection.add_right_lane)):
+        lanesection = xodr.LaneSection(
+            s_start, xodr.standard_lane(rm=xodr.std_roadmark_solid())
+        )
+        for records, add in (
+            (left, lanesection.add_left_lane),
+            (right, lanesection.add_right_lane),
+        ):
             for widths in records:
                 a, b, soffset = widths[0]
                 lane = xodr.Lane(a=a, b=b, soffset=soffset)
@@ -1468,14 +1773,22 @@ def _road_with_lane_sections(road_id, sections, length=10, road_type=-1):
 # lane 1: 3.6 (same as lane -1), lane 2: 3
 _WIDENING = [
     (0, [[(3, 0, 0)], [(3, 0, 0)]], [[(3, 0, 0)], [(3, 0, 0)]]),
-    (4, [[(3, 0.1, 0)], [(3, 0, 0)]], [[(3, 0.1, 0)], [(3, 0, 0), (2.5, 0, 3)]]),
+    (
+        4,
+        [[(3, 0.1, 0)], [(3, 0, 0)]],
+        [[(3, 0.1, 0)], [(3, 0, 0), (2.5, 0, 3)]],
+    ),
 ]
 # same widths at the end of the road, with one constant lane section
-_CONSTANT_AT_END = [(0, [[(3.6, 0, 0)], [(3, 0, 0)]], [[(3.6, 0, 0)], [(2.5, 0, 0)]])]
+_CONSTANT_AT_END = [
+    (0, [[(3.6, 0, 0)], [(3, 0, 0)]], [[(3.6, 0, 0)], [(2.5, 0, 0)]])
+]
 
 
 def _road_pos(road):
-    return np.concatenate([road.planview.get_start_point(), road.planview.get_end_point()])
+    return np.concatenate(
+        [road.planview.get_start_point(), road.planview.get_end_point()]
+    )
 
 
 @pytest.mark.parametrize("fixed", ["pre", "suc"])
@@ -1487,17 +1800,34 @@ def test_common_junction_offset_uses_lane_width_at_contact(fixed, offset):
     def run(pre_sections):
         pre = _road_with_lane_sections(0, pre_sections)
         lanes = (0, 1) if offset < 0 else (1, 0)
-        main = xodr.create_road(xodr.Line(10), 1, road_type=100, left_lanes=lanes[0], right_lanes=lanes[1])
+        main = xodr.create_road(
+            xodr.Line(10),
+            1,
+            road_type=100,
+            left_lanes=lanes[0],
+            right_lanes=lanes[1],
+        )
         suc = xodr.create_road(xodr.Line(10), 2, left_lanes=2, right_lanes=2)
         pre.add_successor(xodr.ElementType.junction, 100)
         suc.add_predecessor(xodr.ElementType.junction, 100)
-        main.add_predecessor(xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=offset)
-        main.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start, lane_offset=offset)
+        main.add_predecessor(
+            xodr.ElementType.road, 0, xodr.ContactPoint.end, lane_offset=offset
+        )
+        main.add_successor(
+            xodr.ElementType.road,
+            2,
+            xodr.ContactPoint.start,
+            lane_offset=offset,
+        )
         fixed_road = pre if fixed == "pre" else suc
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
         roads = {"0": pre, "1": main, "2": suc}
-        adjusters = [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
+        adjusters = [
+            a
+            for f in RoadBuilder(roads).create_factories()
+            for a in f.create_road_adjusters()
+        ]
         while sum(a.adjust_roads() for a in adjusters):
             pass
         return [_road_pos(r) for r in (pre, main, suc)]
@@ -1508,12 +1838,16 @@ def test_common_junction_offset_uses_lane_width_at_contact(fixed, offset):
 
 @pytest.mark.parametrize("fixed", ["main", "neighbor"])
 @pytest.mark.parametrize("neighbor_end", [True, False])
-def test_direct_junction_offset_uses_lane_width_at_contact(fixed, neighbor_end):
+def test_direct_junction_offset_uses_lane_width_at_contact(
+    fixed, neighbor_end
+):
     """direct junction offsets must use the lane widths of the main road at its end"""
 
     def run(main_sections):
         main = _road_with_lane_sections(2, main_sections)
-        neighbor = xodr.create_road(xodr.Line(10), 0, left_lanes=1, right_lanes=1)
+        neighbor = xodr.create_road(
+            xodr.Line(10), 0, left_lanes=1, right_lanes=1
+        )
         main.add_successor(xodr.ElementType.junction, 200)
         main.succ_direct_junction[0] = 1
         if neighbor_end:
@@ -1525,7 +1859,9 @@ def test_direct_junction_offset_uses_lane_width_at_contact(fixed, neighbor_end):
         fixed_road = main if fixed == "main" else neighbor
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
-        adjuster = BaseAdjusterFactory(main=main, suc=neighbor).create_road_adjusters()[0]
+        adjuster = BaseAdjusterFactory(
+            main=main, suc=neighbor
+        ).create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
         return [_road_pos(r) for r in (main, neighbor)]
 
@@ -1536,7 +1872,11 @@ def test_direct_junction_offset_uses_lane_width_at_contact(fixed, neighbor_end):
 def test_adjustable_planview_uses_lane_width_at_contact():
     pre = _road_with_lane_sections(0, _WIDENING)
     main = xodr.create_road(
-        xodr.AdjustablePlanview(), 1, left_lanes=None, right_lanes=None, center_road_mark=None
+        xodr.AdjustablePlanview(),
+        1,
+        left_lanes=None,
+        right_lanes=None,
+        center_road_mark=None,
     )
     suc = xodr.create_road(xodr.Line(10), 2, left_lanes=2, right_lanes=2)
     pre.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
@@ -1547,7 +1887,12 @@ def test_adjustable_planview_uses_lane_width_at_contact():
     pre.planview.adjust_geometries()
     suc.planview.set_start_point(40, 5, 0)
     suc.planview.adjust_geometries()
-    assert BaseAdjusterFactory(main, pre, suc).create_road_adjusters()[0].adjust_roads() == 1
+    assert (
+        BaseAdjusterFactory(main, pre, suc)
+        .create_road_adjusters()[0]
+        .adjust_roads()
+        == 1
+    )
     start = main.lanes.lanesections[0]
     assert np.isclose(start.rightlanes[0].get_width(0), 3.6)
     assert np.isclose(start.rightlanes[1].get_width(0), 2.5)
@@ -1556,7 +1901,11 @@ def test_adjustable_planview_uses_lane_width_at_contact():
 
 def _lane_inner_edge(road, lane_id, at_end):
     """world (x, y) of the inner edge of a lane at the start or end of a road"""
-    x, y, h = road.planview.get_end_point() if at_end else road.planview.get_start_point()
+    x, y, h = (
+        road.planview.get_end_point()
+        if at_end
+        else road.planview.get_start_point()
+    )
     lanesection = road.lanes.lanesections[-1 if at_end else 0]
     s = road.planview.get_total_length() - lanesection.s if at_end else 0
     lanes = lanesection.leftlanes if lane_id > 0 else lanesection.rightlanes
@@ -1569,23 +1918,36 @@ def _lane_inner_edge(road, lane_id, at_end):
 def _linked_lane_errors(roads, connecting_road):
     """distance between the inner edges of every pair of linked lanes of a connecting road"""
     errors = []
-    for link, at_end in ((connecting_road.predecessor, False), (connecting_road.successor, True)):
+    for link, at_end in (
+        (connecting_road.predecessor, False),
+        (connecting_road.successor, True),
+    ):
         neighbor = roads[str(link.element_id)]
         neighbor_end = link.contact_point == xodr.ContactPoint.end
         lanesection = connecting_road.lanes.lanesections[-1 if at_end else 0]
         for lane in lanesection.leftlanes + lanesection.rightlanes:
             for lane_link in lane.links.links:
-                if lane_link.link_type == ("successor" if at_end else "predecessor"):
+                if lane_link.link_type == (
+                    "successor" if at_end else "predecessor"
+                ):
                     errors.append(
                         np.linalg.norm(
-                            _lane_inner_edge(connecting_road, lane.lane_id, at_end)
-                            - _lane_inner_edge(neighbor, int(lane_link.element_id), neighbor_end)
+                            _lane_inner_edge(
+                                connecting_road, lane.lane_id, at_end
+                            )
+                            - _lane_inner_edge(
+                                neighbor,
+                                int(lane_link.element_id),
+                                neighbor_end,
+                            )
                         )
                     )
     return errors
 
 
-@pytest.mark.parametrize("main_lanes", [(0, 1), (1, 0), (0, 2), (2, 0), (1, 1)])
+@pytest.mark.parametrize(
+    "main_lanes", [(0, 1), (1, 0), (0, 2), (2, 0), (1, 1)]
+)
 def test_connecting_roads_meet_their_linked_lanes(main_lanes):
     """For every combination of contact points, lane offsets and fixed road:
     if create_lane_links links all lanes of the connecting road, the linked
@@ -1604,24 +1966,42 @@ def test_connecting_roads_meet_their_linked_lanes(main_lanes):
             continue
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=2, right_lanes=2)
         suc = xodr.create_road(xodr.Line(20), 2, left_lanes=2, right_lanes=2)
-        main = xodr.create_road(xodr.Line(10), 1, road_type=100, left_lanes=main_lanes[0], right_lanes=main_lanes[1])
+        main = xodr.create_road(
+            xodr.Line(10),
+            1,
+            road_type=100,
+            left_lanes=main_lanes[0],
+            right_lanes=main_lanes[1],
+        )
         for road, cp in ((pre, pre_cp), (suc, suc_cp)):
-            add = road.add_predecessor if cp == xodr.ContactPoint.start else road.add_successor
+            add = (
+                road.add_predecessor
+                if cp == xodr.ContactPoint.start
+                else road.add_successor
+            )
             add(xodr.ElementType.junction, 100)
-        main.add_predecessor(xodr.ElementType.road, 0, pre_cp, lane_offset=off_p)
+        main.add_predecessor(
+            xodr.ElementType.road, 0, pre_cp, lane_offset=off_p
+        )
         main.add_successor(xodr.ElementType.road, 2, suc_cp, lane_offset=off_s)
         fixed_road = pre if fixed == "pre" else suc
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
         roads = {"0": pre, "1": main, "2": suc}
-        adjusters = [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
+        adjusters = [
+            a
+            for f in RoadBuilder(roads).create_factories()
+            for a in f.create_road_adjusters()
+        ]
         while sum(a.adjust_roads() for a in adjusters):
             pass
         create_lane_links(pre, main)
         create_lane_links(main, suc)
         if any(
-            abs(int(link.element_id)) > len(roads[str(nb)].lanes.lanesections[0].leftlanes)
-            for lane in main.lanes.lanesections[0].leftlanes + main.lanes.lanesections[0].rightlanes
+            abs(int(link.element_id))
+            > len(roads[str(nb)].lanes.lanesections[0].leftlanes)
+            for lane in main.lanes.lanesections[0].leftlanes
+            + main.lanes.lanesections[0].rightlanes
             for link, nb in zip(lane.links.links, (0, 2))
         ):
             continue  # linked to a lane that does not exist: not a valid network
@@ -1629,7 +2009,14 @@ def test_connecting_roads_meet_their_linked_lanes(main_lanes):
         if len(errors) != 2 * sum(main_lanes):
             continue  # not all lanes linked: not a valid network
         checked += 1
-        assert max(errors) < 1e-6, (pre_cp, suc_cp, off_p, off_s, fixed, errors)
+        assert max(errors) < 1e-6, (
+            pre_cp,
+            suc_cp,
+            off_p,
+            off_s,
+            fixed,
+            errors,
+        )
     assert checked >= 8
 
 
@@ -1649,32 +2036,62 @@ def test_direct_junction_creator_lanes_meet(main, fixed):
     narrow road (3.0 m) have different lane widths, so the skipped lanes must be
     taken from the wide road."""
     checked = 0
-    for wide_end, narrow_end, narrow_lanes, wide_lane, narrow_lane, wide_incoming in itertools.product(
-        [True, False], [True, False], [(0, 1), (1, 0), (1, 1)], [-2, 2], [-1, 1], [True, False]
+    for (
+        wide_end,
+        narrow_end,
+        narrow_lanes,
+        wide_lane,
+        narrow_lane,
+        wide_incoming,
+    ) in itertools.product(
+        [True, False],
+        [True, False],
+        [(0, 1), (1, 0), (1, 1)],
+        [-2, 2],
+        [-1, 1],
+        [True, False],
     ):
-        if (narrow_lane < 0 and narrow_lanes[1] == 0) or (narrow_lane > 0 and narrow_lanes[0] == 0):
+        if (narrow_lane < 0 and narrow_lanes[1] == 0) or (
+            narrow_lane > 0 and narrow_lanes[0] == 0
+        ):
             continue
         # end to start keeps the driving direction, so the lane ids keep their sign
-        if (wide_end != narrow_end) != (np.sign(wide_lane) == np.sign(narrow_lane)):
+        if (wide_end != narrow_end) != (
+            np.sign(wide_lane) == np.sign(narrow_lane)
+        ):
             continue
-        wide = xodr.create_road(xodr.Line(10), 1, left_lanes=2, right_lanes=2, lane_width=3.5)
-        narrow = xodr.create_road(
-            xodr.Line(10), 2, left_lanes=narrow_lanes[0], right_lanes=narrow_lanes[1], lane_width=3.0
+        wide = xodr.create_road(
+            xodr.Line(10), 1, left_lanes=2, right_lanes=2, lane_width=3.5
         )
-        (wide.add_successor if wide_end else wide.add_predecessor)(xodr.ElementType.junction, 100)
-        (narrow.add_successor if narrow_end else narrow.add_predecessor)(xodr.ElementType.junction, 100)
+        narrow = xodr.create_road(
+            xodr.Line(10),
+            2,
+            left_lanes=narrow_lanes[0],
+            right_lanes=narrow_lanes[1],
+            lane_width=3.0,
+        )
+        (wide.add_successor if wide_end else wide.add_predecessor)(
+            xodr.ElementType.junction, 100
+        )
+        (narrow.add_successor if narrow_end else narrow.add_predecessor)(
+            xodr.ElementType.junction, 100
+        )
         creator = xodr.DirectJunctionCreator(100, "direct")
         if wide_incoming:
             creator.add_connection(wide, narrow, wide_lane, narrow_lane)
         else:
             creator.add_connection(narrow, wide, narrow_lane, wide_lane)
 
-        main_road, neighbor = (wide, narrow) if main == "wide" else (narrow, wide)
+        main_road, neighbor = (
+            (wide, narrow) if main == "wide" else (narrow, wide)
+        )
         fixed_road = main_road if fixed == "main" else neighbor
         fixed_road.planview.set_start_point(1, 2, np.pi / 5)
         fixed_road.planview.adjust_geometries()
         side = "suc" if _connects_with_end(main_road, 100) else "pre"
-        adjuster = BaseAdjusterFactory(main=main_road, **{side: neighbor}).create_road_adjusters()[0]
+        adjuster = BaseAdjusterFactory(
+            main=main_road, **{side: neighbor}
+        ).create_road_adjusters()[0]
         assert adjuster.adjust_roads() == 1
 
         for connection in creator.junction.connections:
@@ -1682,10 +2099,25 @@ def test_direct_junction_creator_lanes_meet(main, fixed):
             linked = narrow if incoming is wide else wide
             for incoming_lane, linked_lane in connection.links:
                 np.testing.assert_allclose(
-                    _lane_inner_edge(incoming, incoming_lane, _connects_with_end(incoming, 100)),
-                    _lane_inner_edge(linked, linked_lane, _connects_with_end(linked, 100)),
+                    _lane_inner_edge(
+                        incoming,
+                        incoming_lane,
+                        _connects_with_end(incoming, 100),
+                    ),
+                    _lane_inner_edge(
+                        linked, linked_lane, _connects_with_end(linked, 100)
+                    ),
                     atol=1e-6,
-                    err_msg=str((wide_end, narrow_end, narrow_lanes, wide_lane, narrow_lane, wide_incoming)),
+                    err_msg=str(
+                        (
+                            wide_end,
+                            narrow_end,
+                            narrow_lanes,
+                            wide_lane,
+                            narrow_lane,
+                            wide_incoming,
+                        )
+                    ),
                 )
         checked += 1
     assert checked == 32
@@ -1693,7 +2125,11 @@ def test_direct_junction_creator_lanes_meet(main, fixed):
 
 def _run_builder(roads):
     """run all adjusters from RoadBuilder until nothing changes, return the number of adjusted roads"""
-    adjusters = [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
+    adjusters = [
+        a
+        for f in RoadBuilder(roads).create_factories()
+        for a in f.create_road_adjusters()
+    ]
     while sum(a.adjust_roads() for a in adjusters):
         pass
     return sum(r.is_adjusted("planview") for r in roads.values())
@@ -1705,7 +2141,9 @@ class TestBuilderDirectJunction:
         main's factory gives an adjuster for each neighbour, both neighbours
         one back to main"""
         main = xodr.create_road(xodr.Line(10), 1, left_lanes=2, right_lanes=2)
-        straight = xodr.create_road(xodr.Line(10), 2, left_lanes=2, right_lanes=2)
+        straight = xodr.create_road(
+            xodr.Line(10), 2, left_lanes=2, right_lanes=2
+        )
         ramp = xodr.create_road(xodr.Line(10), 3, left_lanes=0, right_lanes=1)
         main.add_successor(xodr.ElementType.junction, 200)
         straight.add_predecessor(xodr.ElementType.junction, 200)
@@ -1714,7 +2152,9 @@ class TestBuilderDirectJunction:
         creator.add_connection(main, straight)
         creator.add_connection(main, ramp, -2, -1)
 
-        factories = RoadBuilder({"1": main, "2": straight, "3": ramp}).create_factories()
+        factories = RoadBuilder(
+            {"1": main, "2": straight, "3": ramp}
+        ).create_factories()
         assert [f.main for f in factories] == [main, straight, ramp]
         assert factories[0].suc_junction_neighbors == [straight, ramp]
         pairs = [
@@ -1726,7 +2166,12 @@ class TestBuilderDirectJunction:
             for f in factories
             for a in f.create_road_adjusters()
         ]
-        assert pairs == [(1, None, 2), (1, None, 3), (2, 1, None), (3, 1, None)]
+        assert pairs == [
+            (1, None, 2),
+            (1, None, 3),
+            (2, 1, None),
+            (3, 1, None),
+        ]
 
     def test_direct_and_road_links_on_the_same_road(self):
         """a road with a normal predecessor and a direct junction after its end"""
@@ -1742,46 +2187,73 @@ class TestBuilderDirectJunction:
         pre.planview.adjust_geometries()
 
         assert _run_builder({"0": pre, "1": main, "2": suc}) == 3
-        np.testing.assert_allclose(suc.planview.get_start_point(), main.planview.get_end_point(), atol=1e-9)
+        np.testing.assert_allclose(
+            suc.planview.get_start_point(),
+            main.planview.get_end_point(),
+            atol=1e-9,
+        )
 
     def test_adjustable_planview_with_direct_neighbor(self):
         """an AdjustablePlanview gets one adjuster holding the roads reached
         through the junction; its neighbour's own direct adjuster is kept and
         skips it until it is created"""
         pre = xodr.create_road(xodr.Line(10), 0, left_lanes=1, right_lanes=1)
-        main = xodr.create_road(xodr.AdjustablePlanview(), 1, left_lanes=1, right_lanes=1)
-        neighbor = xodr.create_road(xodr.Line(10), 2, left_lanes=1, right_lanes=1)
+        main = xodr.create_road(
+            xodr.AdjustablePlanview(), 1, left_lanes=1, right_lanes=1
+        )
+        neighbor = xodr.create_road(
+            xodr.Line(10), 2, left_lanes=1, right_lanes=1
+        )
         pre.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
         main.add_predecessor(xodr.ElementType.road, 0, xodr.ContactPoint.end)
         main.add_successor(xodr.ElementType.junction, 200)
         neighbor.add_predecessor(xodr.ElementType.junction, 200)
-        xodr.DirectJunctionCreator(200, "direct").add_connection(main, neighbor)
-        factories = RoadBuilder({"0": pre, "1": main, "2": neighbor}).create_factories()
+        xodr.DirectJunctionCreator(200, "direct").add_connection(
+            main, neighbor
+        )
+        factories = RoadBuilder(
+            {"0": pre, "1": main, "2": neighbor}
+        ).create_factories()
         adjustable = [f for f in factories if f.main is main]
         assert len(adjustable) == 1
         assert adjustable[0].pre is pre
         assert adjustable[0].suc_junction_neighbors == [neighbor]
         assert [len(f.create_road_adjusters()) for f in factories] == [1, 1, 1]
-        (neighbor_adjuster,) = [f for f in factories if f.main is neighbor][0].create_road_adjusters()
+        (neighbor_adjuster,) = [f for f in factories if f.main is neighbor][
+            0
+        ].create_road_adjusters()
         assert neighbor_adjuster.predecessor is main
 
     @pytest.mark.parametrize("fixed", ["1", "2", "3", "4"])
-    @pytest.mark.parametrize("flip", list(itertools.product([False, True], repeat=2)))
+    @pytest.mark.parametrize(
+        "flip", list(itertools.product([False, True], repeat=2))
+    )
     def test_network_with_several_neighbors_per_side(self, fixed, flip):
         """main splits into a straight road and a ramp (junction 200), the ramp
         continues into road 4 (junction 201). Every road can be the fixed one and
         the straight road and road 4 can be defined in either direction: all
-        roads must be placed and every lane pair the creators link must meet."""
+        roads must be placed and every lane pair the creators link must meet.
+        """
         flip_straight, flip_four = flip
         main = xodr.create_road(xodr.Line(10), 1, left_lanes=2, right_lanes=2)
-        straight = xodr.create_road(xodr.Line(30), 2, left_lanes=2, right_lanes=2)
-        ramp = xodr.create_road(xodr.Arc(-1 / 40, angle=np.pi / 4), 3, left_lanes=0, right_lanes=1)
+        straight = xodr.create_road(
+            xodr.Line(30), 2, left_lanes=2, right_lanes=2
+        )
+        ramp = xodr.create_road(
+            xodr.Arc(-1 / 40, angle=np.pi / 4), 3, left_lanes=0, right_lanes=1
+        )
         four = xodr.create_road(xodr.Line(20), 4, left_lanes=1, right_lanes=1)
         main.add_successor(xodr.ElementType.junction, 200)
         ramp.add_predecessor(xodr.ElementType.junction, 200)
         ramp.add_successor(xodr.ElementType.junction, 201)
-        (straight.add_successor if flip_straight else straight.add_predecessor)(xodr.ElementType.junction, 200)
-        (four.add_successor if flip_four else four.add_predecessor)(xodr.ElementType.junction, 201)
+        (
+            straight.add_successor
+            if flip_straight
+            else straight.add_predecessor
+        )(xodr.ElementType.junction, 200)
+        (four.add_successor if flip_four else four.add_predecessor)(
+            xodr.ElementType.junction, 201
+        )
         j200 = xodr.DirectJunctionCreator(200, "split")
         if flip_straight:
             j200.add_connection(main, straight, [-1, -2, 1, 2], [1, 2, -1, -2])
@@ -1803,8 +2275,16 @@ class TestBuilderDirectJunction:
                 linked = roads[str(connection.connecting_road)]
                 for incoming_lane, linked_lane in connection.links:
                     np.testing.assert_allclose(
-                        _lane_inner_edge(incoming, incoming_lane, _connects_with_end(incoming, jid)),
-                        _lane_inner_edge(linked, linked_lane, _connects_with_end(linked, jid)),
+                        _lane_inner_edge(
+                            incoming,
+                            incoming_lane,
+                            _connects_with_end(incoming, jid),
+                        ),
+                        _lane_inner_edge(
+                            linked,
+                            linked_lane,
+                            _connects_with_end(linked, jid),
+                        ),
                         atol=1e-6,
                     )
 
@@ -1824,10 +2304,14 @@ class TestAdjustablePlanviewJunction:
 
     @pytest.mark.parametrize("theta", [0, 2.3])
     @pytest.mark.parametrize("adjustable_incoming", [True, False])
-    @pytest.mark.parametrize("layout", ["same", "wide", "wide_widening", "narrow"])
+    @pytest.mark.parametrize(
+        "layout", ["same", "wide", "wide_widening", "narrow"]
+    )
     @pytest.mark.parametrize("neighbor_end", [False, True])
     @pytest.mark.parametrize("adjustable_end", [True, False])
-    def test_direct_junction(self, adjustable_end, neighbor_end, layout, adjustable_incoming, theta):
+    def test_direct_junction(
+        self, adjustable_end, neighbor_end, layout, adjustable_incoming, theta
+    ):
         """road A (fixed) - Adjustable - direct junction - road B (fixed).
         Physically A ends at x=0 and B starts at x=60; adjustable_end/neighbor_end
         say which end of the Adjustable/B touches the junction."""
@@ -1841,22 +2325,42 @@ class TestAdjustablePlanviewJunction:
         else:
             adj_lanes, adj_lane, b_lane = (0, 1), -1, -2 * sign
             b_lanes = (2, 2)
-        width = dict(lane_width=3, lane_width_end=4) if layout == "wide_widening" else {}
-        adjustable = xodr.create_road(xodr.AdjustablePlanview(), 1, adj_lanes[0], adj_lanes[1], **width)
+        width = (
+            dict(lane_width=3, lane_width_end=4)
+            if layout == "wide_widening"
+            else {}
+        )
+        adjustable = xodr.create_road(
+            xodr.AdjustablePlanview(), 1, adj_lanes[0], adj_lanes[1], **width
+        )
         road_a = xodr.create_road(xodr.Line(20), 0, adj_lanes[0], adj_lanes[1])
         # different lane widths show which road's lanes the offset is summed on;
         # without an offset all lanes are linked, so they need the same width
-        road_b = xodr.create_road(xodr.Line(20), 2, b_lanes[0], b_lanes[1], lane_width=3 if layout == "same" else 3.5)
+        road_b = xodr.create_road(
+            xodr.Line(20),
+            2,
+            b_lanes[0],
+            b_lanes[1],
+            lane_width=3 if layout == "same" else 3.5,
+        )
 
         # Adjustable - A (road link) on the end that does not touch the junction
         if adjustable_end:
-            adjustable.add_predecessor(xodr.ElementType.road, 0, xodr.ContactPoint.end)
-            road_a.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
+            adjustable.add_predecessor(
+                xodr.ElementType.road, 0, xodr.ContactPoint.end
+            )
+            road_a.add_successor(
+                xodr.ElementType.road, 1, xodr.ContactPoint.start
+            )
             road_a.planview.set_start_point(*_rotate(theta, -20, 0, 0))
             adjustable.add_successor(xodr.ElementType.junction, 100)
         else:
-            adjustable.add_successor(xodr.ElementType.road, 0, xodr.ContactPoint.start)
-            road_a.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
+            adjustable.add_successor(
+                xodr.ElementType.road, 0, xodr.ContactPoint.start
+            )
+            road_a.add_predecessor(
+                xodr.ElementType.road, 1, xodr.ContactPoint.end
+            )
             road_a.planview.set_start_point(*_rotate(theta, 0, 0, np.pi))
             adjustable.add_predecessor(xodr.ElementType.junction, 100)
         if neighbor_end:
@@ -1879,8 +2383,16 @@ class TestAdjustablePlanviewJunction:
         assert _run_builder(roads) == 3
         assert not isinstance(adjustable.planview, xodr.AdjustablePlanview)
 
-        adj_h = (adjustable.planview.get_end_point() if adjustable_end else adjustable.planview.get_start_point())[2]
-        b_h = (road_b.planview.get_end_point() if neighbor_end else road_b.planview.get_start_point())[2]
+        adj_h = (
+            adjustable.planview.get_end_point()
+            if adjustable_end
+            else adjustable.planview.get_start_point()
+        )[2]
+        b_h = (
+            road_b.planview.get_end_point()
+            if neighbor_end
+            else road_b.planview.get_start_point()
+        )[2]
         assert _same_heading(adj_h, b_h if same_direction else b_h + np.pi)
         checked = 0
         for connection in creator.junction.connections:
@@ -1888,8 +2400,14 @@ class TestAdjustablePlanviewJunction:
             linked = roads[str(connection.connecting_road)]
             for incoming_lane, linked_lane in connection.links:
                 np.testing.assert_allclose(
-                    _lane_inner_edge(incoming, incoming_lane, _connects_with_end(incoming, 100)),
-                    _lane_inner_edge(linked, linked_lane, _connects_with_end(linked, 100)),
+                    _lane_inner_edge(
+                        incoming,
+                        incoming_lane,
+                        _connects_with_end(incoming, 100),
+                    ),
+                    _lane_inner_edge(
+                        linked, linked_lane, _connects_with_end(linked, 100)
+                    ),
                     atol=1e-6,
                 )
                 checked += 1
@@ -1906,24 +2424,35 @@ class TestAdjustablePlanviewJunction:
         road4.planview.set_start_point(*_rotate(theta, 300, 50, 0))
         jc = xodr.CommonJunctionCreator(100, "my junc")
         jc.add_incoming_road_cartesian_geometry(road1, 0, 0, 0, "successor")
-        jc.add_incoming_road_cartesian_geometry(adjustable, 30, 0, -np.pi, "predecessor")
+        jc.add_incoming_road_cartesian_geometry(
+            adjustable, 30, 0, -np.pi, "predecessor"
+        )
         if offset is None:
             jc.add_connection(1, 2)
         else:
             jc.add_connection(1, 2, offset, offset)
         road4.add_predecessor(xodr.ElementType.road, 2, xodr.ContactPoint.end)
-        adjustable.add_successor(xodr.ElementType.road, 4, xodr.ContactPoint.start)
+        adjustable.add_successor(
+            xodr.ElementType.road, 4, xodr.ContactPoint.start
+        )
         road1.planview.adjust_geometries()
         road4.planview.adjust_geometries()
 
-        roads = {str(r.id): r for r in [road1, adjustable, road4] + jc.get_connecting_roads()}
+        roads = {
+            str(r.id): r
+            for r in [road1, adjustable, road4] + jc.get_connecting_roads()
+        }
         assert _run_builder(roads) == len(roads)
         for connecting in jc.get_connecting_roads():
             create_lane_links(connecting, road1)
             create_lane_links(connecting, adjustable)
             errors = _linked_lane_errors(roads, connecting)
             assert errors and max(errors) < 1e-6, errors
-        np.testing.assert_allclose(adjustable.planview.get_end_point(), road4.planview.get_start_point(), atol=1e-6)
+        np.testing.assert_allclose(
+            adjustable.planview.get_end_point(),
+            road4.planview.get_start_point(),
+            atol=1e-6,
+        )
 
     @pytest.mark.parametrize("offset", [0, -1, 1])
     def test_hand_made_common_junction_at_the_end(self, offset):
@@ -1936,13 +2465,28 @@ class TestAdjustablePlanviewJunction:
         road2 = xodr.create_road(xodr.Line(50), 2, 2, 2)
         road2.planview.set_start_point(130, 40, 0)
         right = 1 if offset < 0 else 0
-        connecting = xodr.create_road(xodr.Line(30), 10, left_lanes=1 - right if offset else 2, right_lanes=right if offset else 2, road_type=100)
+        connecting = xodr.create_road(
+            xodr.Line(30),
+            10,
+            left_lanes=1 - right if offset else 2,
+            right_lanes=right if offset else 2,
+            road_type=100,
+        )
         road0.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
-        adjustable.add_predecessor(xodr.ElementType.road, 0, xodr.ContactPoint.end)
+        adjustable.add_predecessor(
+            xodr.ElementType.road, 0, xodr.ContactPoint.end
+        )
         adjustable.add_successor(xodr.ElementType.junction, 100)
         road2.add_predecessor(xodr.ElementType.junction, 100)
-        connecting.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end, lane_offset=offset)
-        connecting.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start, lane_offset=offset)
+        connecting.add_predecessor(
+            xodr.ElementType.road, 1, xodr.ContactPoint.end, lane_offset=offset
+        )
+        connecting.add_successor(
+            xodr.ElementType.road,
+            2,
+            xodr.ContactPoint.start,
+            lane_offset=offset,
+        )
 
         road0.planview.adjust_geometries()
         road2.planview.adjust_geometries()
@@ -1954,7 +2498,13 @@ class TestAdjustablePlanviewJunction:
         assert errors and max(errors) < 1e-6, errors
 
     def test_lanes_from_neighbors_through_a_junction(self):
-        main = xodr.create_road(xodr.AdjustablePlanview(), 1, left_lanes=None, right_lanes=None, center_road_mark=None)
+        main = xodr.create_road(
+            xodr.AdjustablePlanview(),
+            1,
+            left_lanes=None,
+            right_lanes=None,
+            center_road_mark=None,
+        )
         pre = xodr.create_road(xodr.Line(10), 0)
         neighbor = xodr.create_road(xodr.Line(10), 2)
         pre.add_successor(xodr.ElementType.road, 1, xodr.ContactPoint.start)
@@ -1963,7 +2513,9 @@ class TestAdjustablePlanviewJunction:
         neighbor.add_predecessor(xodr.ElementType.junction, 200)
         main.succ_direct_junction[2] = 0
         neighbor.pred_direct_junction[1] = 0
-        factory = RoadBuilder({"0": pre, "1": main, "2": neighbor}).create_factories()[1]
+        factory = RoadBuilder(
+            {"0": pre, "1": main, "2": neighbor}
+        ).create_factories()[1]
         assert factory.main is main
         with pytest.raises(xodr.UndefinedRoadNetwork):
             factory.create_road_adjusters()[0]
@@ -1992,15 +2544,27 @@ def _link(road, side, element_type, element_id, contact_point=None):
 
 
 def _end_of(side):
-    return xodr.ContactPoint.start if side == "predecessor" else xodr.ContactPoint.end
+    return (
+        xodr.ContactPoint.start
+        if side == "predecessor"
+        else xodr.ContactPoint.end
+    )
 
 
 def _side_at(contact_point):
-    return "predecessor" if contact_point == xodr.ContactPoint.start else "successor"
+    return (
+        "predecessor"
+        if contact_point == xodr.ContactPoint.start
+        else "successor"
+    )
 
 
 def _create_all(roads):
-    return [a for f in RoadBuilder(roads).create_factories() for a in f.create_road_adjusters()]
+    return [
+        a
+        for f in RoadBuilder(roads).create_factories()
+        for a in f.create_road_adjusters()
+    ]
 
 
 class TestConnectionSanityCheck:
@@ -2016,25 +2580,43 @@ class TestConnectionSanityCheck:
     )
     @pytest.mark.parametrize("main_contact", _CONTACTS)
     @pytest.mark.parametrize("main_side", _SIDES)
-    def test_two_roads(self, main_side, main_contact, back_side, back_contact, adjustable):
-        main = xodr.create_road(xodr.AdjustablePlanview() if adjustable else xodr.Line(10), 1)
+    def test_two_roads(
+        self, main_side, main_contact, back_side, back_contact, adjustable
+    ):
+        main = xodr.create_road(
+            xodr.AdjustablePlanview() if adjustable else xodr.Line(10), 1
+        )
         neighbor = xodr.create_road(xodr.Line(10), 2)
         _link(main, main_side, xodr.ElementType.road, 2, main_contact)
         roads = {"1": main, "2": neighbor}
         if adjustable:
             # an AdjustablePlanview needs a road on its other side too
-            other_side = "successor" if main_side == "predecessor" else "predecessor"
+            other_side = (
+                "successor" if main_side == "predecessor" else "predecessor"
+            )
             other = xodr.create_road(xodr.Line(10), 3)
-            _link(main, other_side, xodr.ElementType.road, 3, xodr.ContactPoint.start)
-            other.add_predecessor(xodr.ElementType.road, 1, _end_of(other_side))
+            _link(
+                main,
+                other_side,
+                xodr.ElementType.road,
+                3,
+                xodr.ContactPoint.start,
+            )
+            other.add_predecessor(
+                xodr.ElementType.road, 1, _end_of(other_side)
+            )
             roads["3"] = other
         if back_side is not None:
             _link(neighbor, back_side, xodr.ElementType.road, 1, back_contact)
 
         if back_side is None:
-            with pytest.raises(xodr.UndefinedRoadNetwork, match="does not link back"):
+            with pytest.raises(
+                xodr.UndefinedRoadNetwork, match="does not link back"
+            ):
                 _create_all(roads)
-        elif back_side == _side_at(main_contact) and back_contact == _end_of(main_side):
+        elif back_side == _side_at(main_contact) and back_contact == _end_of(
+            main_side
+        ):
             _create_all(roads)
         else:
             with pytest.raises(xodr.MixingDrivingDirection):
@@ -2049,14 +2631,18 @@ class TestConnectionSanityCheck:
         connecting = xodr.create_road(xodr.Line(10), 1, road_type=100)
         outgoing = xodr.create_road(xodr.Line(10), 2)
         connecting.add_predecessor(xodr.ElementType.road, 0, contact)
-        connecting.add_successor(xodr.ElementType.road, 2, xodr.ContactPoint.start)
+        connecting.add_successor(
+            xodr.ElementType.road, 2, xodr.ContactPoint.start
+        )
         outgoing.add_predecessor(xodr.ElementType.junction, 100)
         if incoming_side is not None:
             _link(incoming, incoming_side, xodr.ElementType.junction, 100)
         roads = {"0": incoming, "1": connecting, "2": outgoing}
 
         if incoming_side is None:
-            with pytest.raises(xodr.UndefinedRoadNetwork, match="junction 100"):
+            with pytest.raises(
+                xodr.UndefinedRoadNetwork, match="junction 100"
+            ):
                 _create_all(roads)
         elif incoming_side == _side_at(contact):
             _create_all(roads)
@@ -2068,6 +2654,8 @@ class TestConnectionSanityCheck:
         main = xodr.create_road(xodr.Line(10), 1)
         neighbor = xodr.create_road(xodr.Line(10), 2)
         main.add_successor(xodr.ElementType.road, 2)
-        neighbor.add_predecessor(xodr.ElementType.road, 1, xodr.ContactPoint.end)
+        neighbor.add_predecessor(
+            xodr.ElementType.road, 1, xodr.ContactPoint.end
+        )
         with pytest.raises(xodr.MixingDrivingDirection):
             _create_all({"1": main, "2": neighbor})

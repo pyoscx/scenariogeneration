@@ -110,4 +110,3 @@ if __name__ == "__main__":
     # uncomment the following lines to display the scenario using esmini
     # from scenariogeneration import esmini
     # esmini(sce,os.path.join('esmini'))
-

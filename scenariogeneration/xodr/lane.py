@@ -18,13 +18,10 @@ import numpy as np
 from ..helpers import enum2str
 from ..xosc.utils import get_bool_string
 from .enumerations import (
-<<<<<<< HEAD
     AccessRestrictionType,
     ContactPoint,
     LaneAccessRule,
     LaneAdvisory,
-=======
->>>>>>> 373f23b (feat: roadmarks on road_linkers, dataclasses instead of tuples)
     LaneChange,
     LaneDirection,
     LaneLayer,
