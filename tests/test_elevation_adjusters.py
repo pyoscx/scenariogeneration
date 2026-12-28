@@ -254,7 +254,7 @@ def test_lateral_offset_matches_planview_offset():
             adjuster.predecessor_connections + adjuster.successor_connections
         ):
             planview_offset = (
-                connection.adjuster._offset_calc.calc_lane_offset_for_neighbor()
+                connection.connection._offset_calc.calc_lane_offset_for_neighbor()
             )
             assert abs(connection.lateral_offset()) == pytest.approx(
                 abs(planview_offset), abs=1e-6

@@ -1423,7 +1423,7 @@ class TestDirectAdjusters:
         adjuster = BaseAdjusterFactory(
             main=pre, suc=neighbor
         ).create_road_adjusters()[0]
-        assert adjuster.successor_adjuster.layout == ConnectionLayout(
+        assert adjuster.successor_connection.layout == ConnectionLayout(
             main_from_end=True, neighbor_from_end=False, direct_junction=True
         )
         assert adjuster.adjust_roads() == 1
@@ -1444,8 +1444,8 @@ class TestDirectAdjusters:
         adjuster = BaseAdjusterFactory(
             main=pre, suc=other
         ).create_road_adjusters()[0]
-        assert adjuster.successor_adjuster is None
-        assert adjuster.predecessor_adjuster is None
+        assert adjuster.successor_connection is None
+        assert adjuster.predecessor_connection is None
         assert adjuster.adjust_roads() == 0
         assert not other.is_adjusted("planview")
 

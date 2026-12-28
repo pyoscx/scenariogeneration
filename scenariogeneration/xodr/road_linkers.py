@@ -278,7 +278,7 @@ class ContinuedLine:
 class ConnectionLayout:
     """How two roads meet, seen from one of them (the main road).
 
-    Everything a _ConnectionAdjuster needs follows from these three facts
+    Everything a _Connection needs follows from these three facts
     (see its properties).
 
     Attributes
@@ -759,7 +759,7 @@ class _OffsetCalculator(ABC):
         Returns
         -------
         float
-            the offset (m), with the sign _ConnectionAdjuster expects
+            the offset (m), with the sign _Connection expects
         """
         ...
 
@@ -929,7 +929,7 @@ class _OffsetCalculatorDirectJunction(_OffsetCalculator):
         Returns
         -------
         float
-            the width, with the sign _ConnectionAdjuster expects
+            the width, with the sign _Connection expects
         """
         offset = self._get_offset(
             getattr(self.main_road, self.offset_key), self.neighbor_road.id
@@ -980,7 +980,7 @@ class _OffsetCalculatorNormalRoads(_OffsetCalculator):
         return 0.0
 
 
-class _ConnectionAdjuster:
+class _Connection:
     """The connection between two roads.
 
     It places one road from the other, and gives the profile and the
@@ -1387,7 +1387,7 @@ class _AdjustableData:
 class _SideConnection:
     """One neighbor at one end of a road, seen from that road.
 
-    The connection itself is a _ConnectionAdjuster. Depending on how it was
+    The connection itself is a _Connection. Depending on how it was
     created the road is either its main road or its neighbor (a common
     junction connection is created with the connecting road as main road), so
     road_is_main says which methods give the road's values.
@@ -1398,30 +1398,30 @@ class _SideConnection:
         the road the connection is seen from
     neighbor : Road
         the road on the other side of the connection
-    adjuster : _ConnectionAdjuster
+    connection : _Connection
         the connection between road and neighbor
     road_is_main : bool
-        True if road is the main road of adjuster
+        True if road is the main road of connection
     """
 
     def __init__(
         self,
         road: Road,
         neighbor: Road,
-        adjuster: _ConnectionAdjuster,
+        connection: _Connection,
         road_is_main: bool,
     ):
         self.road = road
         self.neighbor = neighbor
-        self.adjuster = adjuster
+        self.connection = connection
         self.road_is_main = road_is_main
 
     @property
     def road_from_end(self) -> bool:
         """bool: True if the road touches the connection with its end."""
         if self.road_is_main:
-            return self.adjuster.main_from_end
-        return self.adjuster.neighbor_from_end
+            return self.connection.main_from_end
+        return self.connection.neighbor_from_end
 
     def neighbor_adjusted(self, domain: str) -> bool:
         """Check whether the neighbor is adjusted.
@@ -1445,11 +1445,11 @@ class _SideConnection:
         -------
         Pose
             the pose, as passed to PlanView.set_start_point (see
-            _ConnectionAdjuster._pose_from)
+            _Connection._pose_from)
         """
         if self.road_is_main:
-            return self.adjuster.main_pose_from_neighbor()
-        return self.adjuster.neighbor_pose_from_main()
+            return self.connection.main_pose_from_neighbor()
+        return self.connection.neighbor_pose_from_main()
 
     def profile_for_road(self, domain: str) -> Profile:
         """The road's profile at the connection, from the neighbor.
@@ -1465,8 +1465,8 @@ class _SideConnection:
             the value and the slope along the road's s
         """
         if self.road_is_main:
-            return self.adjuster.main_profile_from_neighbor(domain)
-        return self.adjuster.neighbor_profile_from_main(domain)
+            return self.connection.main_profile_from_neighbor(domain)
+        return self.connection.neighbor_profile_from_main(domain)
 
     def lateral_offset(self) -> float:
         """The lateral position of the road's contact point.
@@ -1477,7 +1477,7 @@ class _SideConnection:
             t in the neighbor's frame at its contact point, positive to the
             left
         """
-        return self.adjuster.lateral_offset(target_is_main=self.road_is_main)
+        return self.connection.lateral_offset(target_is_main=self.road_is_main)
 
     def roadmarks_for_road(self) -> list[ContinuedLine]:
         """The road's broken lines that continue a line of the neighbor.
@@ -1488,8 +1488,8 @@ class _SideConnection:
             the lines, with the neighbor line's value at the joint
         """
         if self.road_is_main:
-            return self.adjuster.main_roadmarks_from_neighbor()
-        return self.adjuster.neighbor_roadmarks_from_main()
+            return self.connection.main_roadmarks_from_neighbor()
+        return self.connection.neighbor_roadmarks_from_main()
 
 
 class RoadAdjuster:
@@ -1688,7 +1688,7 @@ class SimpleRoadAdjuster(RoadAdjuster):
     """Places a road and its neighbors from each other.
 
     Used for the planview of normal and connecting roads, one
-    _ConnectionAdjuster per neighbor.
+    _Connection per neighbor.
 
     Parameters
     ----------
@@ -1719,13 +1719,13 @@ class SimpleRoadAdjuster(RoadAdjuster):
     ):
         super().__init__(main_road, predecessor, successor)
         self.domain = domain
-        self.predecessor_adjuster = (
-            _ConnectionAdjuster(main_road, predecessor, predecessor_layout)
+        self.predecessor_connection = (
+            _Connection(main_road, predecessor, predecessor_layout)
             if predecessor_layout
             else None
         )
-        self.successor_adjuster = (
-            _ConnectionAdjuster(main_road, successor, successor_layout)
+        self.successor_connection = (
+            _Connection(main_road, successor, successor_layout)
             if successor_layout
             else None
         )
@@ -1745,7 +1745,7 @@ class SimpleRoadAdjuster(RoadAdjuster):
 
     @staticmethod
     def _usable(
-        neighbor: Optional[Road], adjuster: Optional[_ConnectionAdjuster]
+        neighbor: Optional[Road], connection: Optional[_Connection]
     ) -> bool:
         """Check whether a connection can be used.
 
@@ -1756,18 +1756,18 @@ class SimpleRoadAdjuster(RoadAdjuster):
         ----------
         neighbor : Road or None
             the neighbor
-        adjuster : _ConnectionAdjuster or None
+        connection : _Connection or None
             the connection to it
 
         Returns
         -------
         bool
-            True if there is a neighbor, an adjuster, and the neighbor is not
+            True if there is a neighbor, a connection, and the neighbor is not
             an AdjustablePlanview
         """
         return (
             neighbor is not None
-            and adjuster is not None
+            and connection is not None
             and not isinstance(neighbor.planview, AdjustablePlanview)
         )
 
@@ -1783,14 +1783,14 @@ class SimpleRoadAdjuster(RoadAdjuster):
         """
         if self.main_road.is_adjusted(self.domain):
             return 0
-        for neighbor, adjuster in (
-            (self.predecessor, self.predecessor_adjuster),
-            (self.successor, self.successor_adjuster),
+        for neighbor, connection in (
+            (self.predecessor, self.predecessor_connection),
+            (self.successor, self.successor_connection),
         ):
-            if self._usable(neighbor, adjuster) and neighbor.is_adjusted(
+            if self._usable(neighbor, connection) and neighbor.is_adjusted(
                 self.domain
             ):
-                adjuster.adjust_main_from_neighbor()
+                connection.adjust_main_from_neighbor()
                 return 1
         return 0
 
@@ -1805,14 +1805,14 @@ class SimpleRoadAdjuster(RoadAdjuster):
         ret_num = 0
         if not self.main_road.is_adjusted(self.domain):
             return ret_num
-        for neighbor, adjuster in (
-            (self.predecessor, self.predecessor_adjuster),
-            (self.successor, self.successor_adjuster),
+        for neighbor, connection in (
+            (self.predecessor, self.predecessor_connection),
+            (self.successor, self.successor_connection),
         ):
-            if self._usable(neighbor, adjuster) and not neighbor.is_adjusted(
+            if self._usable(neighbor, connection) and not neighbor.is_adjusted(
                 self.domain
             ):
-                adjuster.adjust_neighbor()
+                connection.adjust_neighbor()
                 ret_num += 1
         return ret_num
 
@@ -2446,7 +2446,7 @@ class AdjustableLinkData(_AdjustableData):
 class AdjustableJunctionData(_AdjustableData):
     """Where an AdjustablePlanview starts or ends at a junction.
 
-    The pose comes from the _ConnectionAdjuster that would place a normal
+    The pose comes from the _Connection that would place a normal
     road there, so junction lane offsets are handled exactly as for normal
     roads:
 
@@ -2807,7 +2807,7 @@ class BaseAdjusterFactory:
             _SideConnection(
                 self.main,
                 neighbor,
-                _ConnectionAdjuster(self.main, neighbor, layout),
+                _Connection(self.main, neighbor, layout),
                 True,
             )
         ]
@@ -2853,7 +2853,7 @@ class BaseAdjusterFactory:
             return _SideConnection(
                 self.main,
                 neighbor,
-                _ConnectionAdjuster(self.main, neighbor, layout),
+                _Connection(self.main, neighbor, layout),
                 True,
             )
 
@@ -2878,7 +2878,7 @@ class BaseAdjusterFactory:
             return _SideConnection(
                 self.main,
                 neighbor,
-                _ConnectionAdjuster(neighbor, self.main, layout),
+                _Connection(neighbor, self.main, layout),
                 False,
             )
 
