@@ -85,6 +85,33 @@ def test_spiral_inputs():
     assert cloth.length == 10
 
 
+# the heading change of a spiral is (curvstart + curvend) / 2 * length
+@pytest.mark.parametrize(
+    "curvstart, curvend, angle",
+    [
+        (0, 0.05, 0.3),
+        (0.02, 0.05, 0.3),
+        (0.05, 0.02, 0.3),
+        (0.01, 0.01, 0.3),
+        (0.05, -0.02, 0.3),
+        (-0.02, -0.05, -0.3),
+    ],
+)
+def test_spiral_angle(curvstart, curvend, angle):
+    cloth = pyodrx.Spiral(curvstart, curvend, angle=angle)
+    _, _, h, _ = cloth.get_end_data(0, 0, 0)
+
+    assert pytest.approx(cloth.length, 1e-9) == 2 * abs(angle) / abs(
+        curvstart + curvend
+    )
+    assert pytest.approx(h, 1e-6) == angle
+
+
+def test_spiral_angle_zero_curvature_sum():
+    with pytest.raises(ValueError):
+        pyodrx.Spiral(0.02, -0.02, angle=0.3)
+
+
 @pytest.mark.parametrize(
     "data, expdata",
     [
