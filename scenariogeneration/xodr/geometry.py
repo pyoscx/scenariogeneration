@@ -1237,12 +1237,17 @@ class ParamPoly3(_BaseGeometry):
         newu = self.au + self.bu * p + self.cu * p**2 + self.du * p**3
         newv = self.av + self.bv * p + self.cv * p**2 + self.dv * p**3
 
-        new_x = x - (newu * np.cos(h) - np.sin(h) * newv)
-        new_y = y - (newu * np.sin(h) + np.cos(h) * newv)
+        # h is the end heading turned by pi (the direction back along the
+        # road), so new_h is the start heading turned by pi as well
         new_h = h - np.arctan2(
             self.bv + 2 * self.cv * p + 3 * self.dv * p**2,
             self.bu + 2 * self.cu * p + 3 * self.du * p**2,
         )
+        # u and v are measured in the frame of the start heading, so undo
+        # get_end_data with that heading
+        start_h = new_h - np.pi
+        new_x = x - (newu * np.cos(start_h) - np.sin(start_h) * newv)
+        new_y = y - (newu * np.sin(start_h) + np.cos(start_h) * newv)
 
         return new_x, new_y, new_h, self.length
 

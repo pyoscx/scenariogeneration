@@ -415,6 +415,56 @@ def test_inverted_Spiral(data):
     assert pytest.approx(start_h, 0.000001) == data[5]
 
 
+@pytest.mark.parametrize(
+    "coeffs, prange, length, start",
+    [
+        ([0, 1, 0, 0, 0, 0, 0, 0], "arcLength", 50, [0, 0, 0]),
+        ([0, 1, 0, 0, 0, 0, 0, 0], "arcLength", 50, [10, -5, 1]),
+        ([0, 1, 0, 0, 0, 0, 0.01, 0], "arcLength", 40, [5, 5, np.pi / 3]),
+        ([0, 40, 0, 0, 0, 0, 8, 0], "normalized", None, [0, 0, 0]),
+        ([0, 40, 0, 0, 0, 0, 8, 0], "normalized", None, [10, 5, -2]),
+        ([0, 30, -3, 1, 0, 2, 6, -2], "normalized", None, [-20, 3, 2.5]),
+    ],
+)
+def test_inverted_ParamPoly3(coeffs, prange, length, start):
+    poly = pyodrx.ParamPoly3(*coeffs, prange, length)
+
+    end_x, end_y, end_h, _ = poly.get_end_data(*start)
+
+    end_h += np.pi
+
+    start_x, start_y, start_h, _ = poly.get_start_data(end_x, end_y, end_h)
+
+    start_h -= np.pi
+
+    assert pytest.approx(start_x, 0.000001) == start[0]
+    assert pytest.approx(start_y, 0.000001) == start[1]
+    assert pytest.approx(start_h, 0.000001) == start[2]
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        Line(50),
+        pyodrx.ParamPoly3(0, 1, 0, 0, 0, 0, 0, 0, "arcLength", 50),
+        pyodrx.ParamPoly3(0, 50, 0, 0, 0, 0, 0, 0, "normalized"),
+    ],
+)
+def test_planview_from_end_straight(geometry):
+    # a 50 m straight road that has to end at the origin, heading along x
+    planview = PlanView()
+    planview.add_geometry(geometry)
+    planview.set_start_point(0, 0, np.pi)
+    planview.adjust_geometries(from_end=True)
+    x, y, h = planview.get_start_point()
+    assert pytest.approx(x, 0.000001) == -50
+    assert pytest.approx(y, abs=0.000001) == 0
+    assert pytest.approx(h, abs=0.000001) == 0
+    x, y, h = planview.get_end_point()
+    assert pytest.approx(x, abs=0.000001) == 0
+    assert pytest.approx(y, abs=0.000001) == 0
+
+
 def test_planview():
     planview = pyodrx.PlanView()
     planview.add_geometry(Line(100))
