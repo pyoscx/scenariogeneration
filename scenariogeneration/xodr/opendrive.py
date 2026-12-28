@@ -14,6 +14,7 @@ import copy as cpy
 import datetime as dt
 import xml.etree.ElementTree as ET
 from itertools import combinations
+from math import ceil
 from typing import Optional, Union
 from warnings import warn
 
@@ -1022,6 +1023,10 @@ class Road(XodrBase):
         on the side of the road. It can only be used after
         `adjust_roads_and_lanes()` has been performed.
 
+        The objects follow the edge of the road, including changing lane
+        widths and lane offsets. Where the edge is curved between two
+        records, the objects are placed on a straight line between them.
+
         Parameters
         ----------
         road_object_prototype : Object
@@ -1066,6 +1071,8 @@ class Road(XodrBase):
             If roads and lanes are not adjusted before calling this method.
         TypeError
             If `road_object_prototype` is not of type `Object`.
+        ValueError
+            If `sOffset` is not on the road.
         """
         if not self.is_adjusted("planview"):
             raise RoadsAndLanesNotAdjusted(
@@ -1075,103 +1082,35 @@ class Road(XodrBase):
             raise TypeError("road_object_prototype is not of type Object")
         side = enumchecker(side, RoadSide)
 
-        total_widths = {RoadSide.right: [], RoadSide.left: []}
-        road_objects = {RoadSide.right: None, RoadSide.left: None}
-        repeat_lengths = {RoadSide.right: [], RoadSide.left: []}
-        repeat_s = {RoadSide.right: [], RoadSide.left: []}
-        repeat_t = {RoadSide.right: [], RoadSide.left: []}
-        lanesections_s = []
-        lanesections_length = []
-        # TODO: handle width parameters apart from a
-        for idx, lanesection in enumerate(self.lanes.lanesections):
-            # retrieve lengths and widths of lane sections
-            if idx == len(self.lanes.lanesections) - 1:
-                # last lanesection
-                lanesections_length.append(
-                    self.planview.get_total_length() - lanesection.s
-                )
-
-            else:
-                lanesections_length.append(
-                    self.lanes.lanesections[idx + 1].s - lanesection.s
-                )
-            lanesections_s.append(lanesection.s)
-            if side != RoadSide.right:
-                # adding object for left side
-                road_objects[RoadSide.left] = cpy.deepcopy(
-                    road_object_prototype
-                )
-                total_widths[RoadSide.left].append(0)
-                for lane in lanesection.leftlanes:
-                    total_widths[RoadSide.left][-1] = (
-                        total_widths[RoadSide.left][-1] + lane.widths[0].a
-                    )
-            if side != RoadSide.left:
-                # adding object for right side
-                road_objects[RoadSide.right] = cpy.deepcopy(
-                    road_object_prototype
-                )
-                total_widths[RoadSide.right].append(0)
-                for lane in lanesection.rightlanes:
-                    total_widths[RoadSide.right][-1] = (
-                        total_widths[RoadSide.right][-1] + lane.widths[0].a
-                    )
-            # both sides are added if RoadSide.both
+        if not 0 <= sOffset < self.planview.get_total_length():
+            raise ValueError(
+                f"sOffset {sOffset} of roadside object with name "
+                f"'{road_object_prototype.name}' is not on the road. Ensure "
+                "using 0 <= sOffset < length of road."
+            )
 
         for road_side in [RoadSide.left, RoadSide.right]:
-            if road_objects[road_side] is None:
+            if side not in (RoadSide.both, road_side):
                 # no road_object is added to this roadside
                 continue
+            direction = 1 if road_side == RoadSide.left else -1
+            segments = self._get_roadside_segments(
+                road_side, sOffset, repeatDistance
+            )
 
-            # initialize road objects with meaningful values
-            hdg_factor = 1
-            if road_side == RoadSide.right:
-                hdg_factor = -1
-            road_objects[road_side].t = (
-                total_widths[road_side][0] + tOffset
-            ) * hdg_factor
-            road_objects[road_side].hdg = np.pi * (1 + hdg_factor) / 2
-            road_objects[road_side].s = sOffset
+            # initialize road object with meaningful values
+            road_object = cpy.deepcopy(road_object_prototype)
+            road_object.s = sOffset
+            road_object.t = segments[0][2] + tOffset * direction
+            road_object.hdg = np.pi * (1 + direction) / 2
 
-            accumulated_length = 0
-            for idx, length in enumerate(lanesections_length):
-                accumulated_length += length
-                if idx == 0:
-                    repeat_lengths[road_side].append(
-                        accumulated_length - sOffset
-                    )
-                    repeat_s[road_side].append(sOffset)
-                    repeat_t[road_side].append(
-                        (total_widths[road_side][idx] + tOffset) * hdg_factor
-                    )
-                else:
-                    if (
-                        total_widths[road_side][idx]
-                        != total_widths[road_side][idx - 1]
-                    ):
-                        # add another repeat record only if width is changing
-                        repeat_lengths[road_side].append(length)
-                        repeat_s[road_side].append(lanesections_s[idx])
-                        repeat_t[road_side].append(
-                            (total_widths[road_side][idx] + tOffset)
-                            * hdg_factor
-                        )
-                    else:
-                        # otherwise add the length to existing repeat entry
-                        repeat_lengths[road_side][-1] += length
-
-            for idx, repeat_length in enumerate(repeat_lengths[road_side]):
-                if repeat_length < 0:
-                    raise ValueError(
-                        f"Calculated negative value for s-coordinate of roadside object with name "
-                        f"'{road_objects[road_side].name}'. Ensure using sOffset < length of road."
-                    )
-                road_objects[road_side].repeat(
-                    repeat_length,
+            for s_start, s_end, t_start, t_end in segments:
+                road_object.repeat(
+                    s_end - s_start,
                     repeatDistance,
-                    sStart=repeat_s[road_side][idx],
-                    tStart=repeat_t[road_side][idx],
-                    tEnd=repeat_t[road_side][idx],
+                    sStart=s_start,
+                    tStart=t_start + tOffset * direction,
+                    tEnd=t_end + tOffset * direction,
                     widthStart=widthStart,
                     widthEnd=widthEnd,
                     lengthStart=lengthStart,
@@ -1179,8 +1118,102 @@ class Road(XodrBase):
                     radiusStart=radiusStart,
                     radiusEnd=radiusEnd,
                 )
-            self.add_object(road_objects[road_side])
+            self.add_object(road_object)
         return self
+
+    def _get_roadside_segments(
+        self, side: RoadSide, s_offset: float, distance: float
+    ) -> list[tuple[float, float, float, float]]:
+        """Describe one edge of the road with straight segments.
+
+        A new segment starts where a lane section, a lane width or a lane
+        offset of the road starts, unless the edge just continues with the
+        same t-coordinate.
+
+        Parameters
+        ----------
+        side : RoadSide
+            The side of the road, left or right.
+        s_offset : float
+            The s-coordinate where the first segment starts.
+        distance : float
+            The distance between objects placed along the edge, 0 for
+            continuous. A segment starts at its first object, so that the
+            distance is kept from one segment to the next.
+
+        Returns
+        -------
+        list[tuple[float, float, float, float]]
+            The start s, end s, start t and end t of each segment.
+        """
+
+        def active(records, s, name):
+            # the last record that has started at s
+            started = [r for r in records if getattr(r, name) <= s]
+            return max(started, key=lambda r: getattr(r, name), default=None)
+
+        def get_edge(s, s_active):
+            # the t-coordinate at s, with the records used at s_active
+            t = 0
+            for lane in lanes:
+                width = active(lane.widths, s_active - section.s, "soffset")
+                if width is not None:
+                    t += width.get_width(s - section.s)
+            if side == RoadSide.right:
+                t = -t
+            offset = active(self.lanes.laneoffsets, s_active, "s")
+            if offset is not None:
+                ds = s - offset.s
+                t += (
+                    offset.a
+                    + offset.b * ds
+                    + offset.c * ds**2
+                    + offset.d * ds**3
+                )
+            return t
+
+        segments = []
+        sections = self.lanes.lanesections
+        section_ends = [section.s for section in sections[1:]]
+        section_ends.append(self.planview.get_total_length())
+        for section, section_end in zip(sections, section_ends):
+            if side == RoadSide.left:
+                lanes = section.leftlanes
+            else:
+                lanes = section.rightlanes
+            limits = {section.s, section_end, s_offset}
+            limits.update(offset.s for offset in self.lanes.laneoffsets)
+            limits.update(
+                section.s + width.soffset
+                for lane in lanes
+                for width in lane.widths
+            )
+            limits = sorted(
+                s
+                for s in limits
+                if max(section.s, s_offset) <= s <= section_end
+            )
+            for s_start, s_end in zip(limits, limits[1:]):
+                s_active = (s_start + s_end) / 2
+                t_start = get_edge(s_start, s_active)
+                t_end = get_edge(s_end, s_active)
+                if segments and np.allclose(
+                    segments[-1][2:] + (t_start, t_end), t_end
+                ):
+                    # the edge continues with the same t
+                    segments[-1] = (
+                        segments[-1][:1] + (s_end,) + segments[-1][2:]
+                    )
+                    continue
+                if distance > 0:
+                    count = ceil(round((s_start - s_offset) / distance, 9))
+                    s_start = s_offset + count * distance
+                    if s_start >= s_end:
+                        # there is no object in this segment
+                        continue
+                    t_start = get_edge(s_start, s_active)
+                segments.append((s_start, s_end, t_start, t_end))
+        return segments
 
     def add_signal(self, signal: Union[Signal, list[Signal]]) -> "Road":
         """Add a signal or a list of signals to the road.
