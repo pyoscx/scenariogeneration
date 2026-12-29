@@ -759,6 +759,89 @@ def test_object_roadside():
     )
 
 
+def _get_roadside_repeats(road, distance=0, **kwargs):
+    odr = xodr.OpenDrive("myroad")
+    odr.add_road(road)
+    odr.adjust_roads_and_lanes()
+    pole = xodr.Object(0, 0, Type=xodr.ObjectType.pole, zOffset=0, height=1)
+    road.add_object_roadside(pole, distance, **kwargs)
+    return [
+        [
+            tuple(
+                float(repeat.get(name))
+                for name in ("s", "length", "tStart", "tEnd")
+            )
+            for repeat in road_object.get_element().findall("repeat")
+        ]
+        for road_object in road.objects
+    ]
+
+
+def test_object_roadside_changing_lane_width():
+    road = xodr.create_road(
+        xodr.Line(100), 1, 1, 1, lane_width=3, lane_width_end=6
+    )
+    left, right = _get_roadside_repeats(road, tOffset=0.5)
+    assert left == [pytest.approx((0, 100, 3.5, 6.5))]
+    assert right == [pytest.approx((0, 100, -3.5, -6.5))]
+
+
+def test_object_roadside_lane_offset():
+    road = xodr.create_road(xodr.Line(100), 1, 1, 1, lane_width=3)
+    road.lanes.add_laneoffset(xodr.LaneOffset(0, 2))
+    road.lanes.add_laneoffset(xodr.LaneOffset(40, 2, -0.1))
+    road.lanes.add_laneoffset(xodr.LaneOffset(60, 0))
+    left, right = _get_roadside_repeats(road, tOffset=0.5)
+    assert left == [
+        pytest.approx((0, 40, 5.5, 5.5)),
+        pytest.approx((40, 20, 5.5, 3.5)),
+        pytest.approx((60, 40, 3.5, 3.5)),
+    ]
+    assert right == [
+        pytest.approx((0, 40, -1.5, -1.5)),
+        pytest.approx((40, 20, -1.5, -3.5)),
+        pytest.approx((60, 40, -3.5, -3.5)),
+    ]
+
+
+def test_object_roadside_lane_split():
+    lanes = xodr.LaneDef(20, 60, 1, 2, -2)
+    road = xodr.create_road(xodr.Line(100), 1, 1, lanes, lane_width=3)
+    left, right = _get_roadside_repeats(road)
+    assert left == [pytest.approx((0, 100, 3, 3))]
+    assert right == [
+        pytest.approx((0, 20, -3, -3)),
+        pytest.approx((20, 40, -3, -6)),
+        pytest.approx((60, 40, -6, -6)),
+    ]
+
+
+def test_object_roadside_keeps_distance():
+    # objects every 25 m, no matter where the lanes change
+    lanes = xodr.LaneDef(20, 60, 1, 2, -2)
+    road = xodr.create_road(xodr.Line(100), 1, 1, lanes, lane_width=3)
+    _, right = _get_roadside_repeats(road, 25)
+    assert [repeat[0] for repeat in right] == [0, 25, 75]
+    assert [repeat[0] + repeat[1] for repeat in right] == [20, 60, 100]
+
+
+def test_object_roadside_offset_after_first_lanesection():
+    lanes = xodr.LaneDef(20, 60, 1, 2, -2)
+    road = xodr.create_road(xodr.Line(100), 1, 1, lanes, lane_width=3)
+    (right,) = _get_roadside_repeats(
+        road, sOffset=70, side=xodr.RoadSide.right
+    )
+    assert right == [pytest.approx((70, 30, -6, -6))]
+    assert road.objects[0].t == pytest.approx(-6)
+
+
+@pytest.mark.parametrize("s_offset", [-1, 100, 150])
+def test_object_roadside_offset_outside_road(s_offset):
+    road = xodr.create_road(xodr.Line(100), 1)
+    with pytest.raises(ValueError):
+        _get_roadside_repeats(road, sOffset=s_offset)
+
+
 def test_corner_local():
     cl = xodr.CornerLocal(1, 2, 3, 4)
     cl2 = xodr.CornerLocal(1, 2, 3, 4)
