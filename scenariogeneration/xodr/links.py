@@ -84,6 +84,8 @@ class _Links(XodrBase):
     def add_link(self, link: "_Link") -> "_Links":
         """Add a `_Link` to the list of links.
 
+        Lane splits and merges can have several links of the same type.
+
         Parameters
         ----------
         link : _Link
@@ -107,7 +109,7 @@ class _Links(XodrBase):
                 "Multiple identical links is detected, this might cause problems. Using the first one created. ",
                 UserWarning,
             )
-        elif any(
+        elif link.element_type is not None and any(
             link.link_type == existing.link_type
             and (
                 link.layer is None

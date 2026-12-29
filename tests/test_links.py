@@ -113,6 +113,35 @@ def test_lanelinker():
     )
 
 
+@pytest.mark.parametrize(("from_count", "to_count"), [(1, 2), (2, 1)])
+@pytest.mark.filterwarnings("error:Multiple links of the same link_type")
+def test_lanelinker_split_and_merge(from_count, to_count):
+    first = pyodrx.LaneSection(0, pyodrx.standard_lane())
+    second = pyodrx.LaneSection(50, pyodrx.standard_lane())
+    for _ in range(from_count):
+        first.add_right_lane(pyodrx.standard_lane(offset=6 / from_count))
+    for _ in range(to_count):
+        second.add_right_lane(pyodrx.standard_lane(offset=6 / to_count))
+
+    linker = pyodrx.LaneLinker()
+    for from_lane in first.rightlanes:
+        for to_lane in second.rightlanes:
+            linker.add_link(from_lane, to_lane)
+
+    lanes = pyodrx.Lanes()
+    lanes.add_lanesection(first)
+    lanes.add_lanesection(second, linker)
+    first_xml, second_xml = lanes.get_element().findall("laneSection")
+    assert [
+        [link.get("id") for link in lane.findall("link/successor")]
+        for lane in first_xml.findall("right/lane")
+    ] == [["-1", "-2"][:to_count]] * from_count
+    assert [
+        [link.get("id") for link in lane.findall("link/predecessor")]
+        for lane in second_xml.findall("right/lane")
+    ] == [["-1", "-2"][:from_count]] * to_count
+
+
 def test_connection():
     con = pyodrx.Connection(1, 2, pyodrx.ContactPoint.start, 5)
 
