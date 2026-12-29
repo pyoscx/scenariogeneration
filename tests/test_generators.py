@@ -486,3 +486,14 @@ def test_create_lanes_with_lane_width_change_in_middle():
     assert lanes.lanesections[2].rightlanes[0].widths[0].c == 0
     assert lanes.lanesections[2].leftlanes[1].widths[0].a == 5
     assert lanes.lanesections[2].rightlanes[1].widths[0].c == 0
+
+
+@pytest.mark.parametrize("rule", [xodr.TrafficRule.RHT, xodr.TrafficRule.LHT])
+def test_create_road_rule(rule):
+    road = xodr.create_road(xodr.Line(100), 1, rule=rule)
+    assert road.rule == rule
+    assert road.get_attributes()["rule"] == rule.name
+
+
+def test_create_road_default_rule():
+    assert xodr.create_road(xodr.Line(100), 1).rule == xodr.TrafficRule.RHT

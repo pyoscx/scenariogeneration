@@ -48,7 +48,13 @@ from .exceptions import (
 )
 from .geometry import AdjustablePlanview, PlanView
 from .lane import Lanes
-from .links import Junction, _Link, _Links, create_lane_links
+from .links import (
+    Junction,
+    JunctionGroup,
+    _Link,
+    _Links,
+    create_lane_links,
+)
 from .signals_objects import (
     Object,
     ObjectReference,
@@ -1359,6 +1365,8 @@ class OpenDrive(XodrBase):
         All roads in the OpenDrive.
     junctions : list[Junction]
         All junctions in the OpenDrive.
+    junction_groups : list[JunctionGroup]
+        All junction groups in the OpenDrive.
 
     Methods
     -------
@@ -1368,6 +1376,8 @@ class OpenDrive(XodrBase):
         Adds a road to the OpenDrive.
     add_junction(junction)
         Adds a junction to the OpenDrive.
+    add_junction_group(junction_group)
+        Adds a junction group to the OpenDrive.
     add_junction_creator(junction_creator)
         Adds necessary info from a junction creator to the OpenDrive.
     adjust_roads_and_lanes()
@@ -1410,6 +1420,7 @@ class OpenDrive(XodrBase):
         )
         self.roads = {}
         self.junctions = []
+        self.junction_groups = []
         # the BaseAdjusterFactory of every road, created when they are first
         # needed and reset when roads or junctions are added
         self._adjuster_factories = None
@@ -1420,6 +1431,7 @@ class OpenDrive(XodrBase):
             if (
                 self.roads == other.roads
                 and self.junctions == other.junctions
+                and self.junction_groups == other.junction_groups
                 and self._header == other._header
             ):
                 return True
@@ -1464,18 +1476,24 @@ class OpenDrive(XodrBase):
     def add_junction_creator(
         self,
         junction_creator: Union[
-            "CommonJunctionCreator", "DirectJunctionCreator"
+            "CommonJunctionCreator",
+            "DirectJunctionCreator",
+            "RoundaboutCreator",
         ],
     ) -> "OpenDrive":
         """Add a junction creator to the OpenDrive.
 
-        This method takes a `CommonJunctionCreator` or `DirectJunctionCreator`
-        as input and adds all necessary information (roads and junctions) to
-        the OpenDrive.
+        This method takes a `CommonJunctionCreator`, `DirectJunctionCreator`
+        or `RoundaboutCreator` as input and adds all necessary information
+        (roads, junctions and junction groups) to the OpenDrive.
+
+        A `RoundaboutCreator` is created here (`create()`) if that was not
+        done before.
 
         Parameters
         ----------
-        junction_creator : CommonJunctionCreator or DirectJunctionCreator
+        junction_creator : CommonJunctionCreator, DirectJunctionCreator or
+                           RoundaboutCreator
             The junction creator to add.
 
         Returns
@@ -1483,6 +1501,18 @@ class OpenDrive(XodrBase):
         OpenDrive
             The updated OpenDrive object.
         """
+        # imported here, junction_creator imports from this module
+        from .junction_creator import RoundaboutCreator
+
+        if isinstance(junction_creator, RoundaboutCreator):
+            junction_creator.create()
+            for road in junction_creator.get_connecting_roads():
+                self.add_road(road)
+            for junction in junction_creator.junctions:
+                self.add_junction(junction)
+            self.add_junction_group(junction_creator.junction_group)
+            return self
+
         if junction_creator.junction.junction_type == JunctionType.default:
             for road in junction_creator.get_connecting_roads():
                 self.add_road(road)
@@ -1773,6 +1803,41 @@ class OpenDrive(XodrBase):
         self._adjuster_factories = None
         return self
 
+    def add_junction_group(self, junction_group: JunctionGroup) -> "OpenDrive":
+        """Add a junction group to the OpenDrive.
+
+        Parameters
+        ----------
+        junction_group : JunctionGroup
+            The junction group to add.
+
+        Returns
+        -------
+        OpenDrive
+            The updated OpenDrive object.
+
+        Raises
+        ------
+        TypeError
+            If the input is not of type `JunctionGroup`.
+        IdAlreadyExists
+            If a junction group with the same ID already exists.
+        """
+        if not isinstance(junction_group, JunctionGroup):
+            raise TypeError(
+                "junction_group input is not of type JunctionGroup"
+            )
+        if any(
+            junction_group.group_id == x.group_id for x in self.junction_groups
+        ):
+            raise IdAlreadyExists(
+                "JunctionGroup with id "
+                + str(junction_group.group_id)
+                + " has already been added. "
+            )
+        self.junction_groups.append(junction_group)
+        return self
+
     def get_element(self) -> ET.Element:
         """Return the ElementTree representation of the OpenDrive.
 
@@ -1789,6 +1854,9 @@ class OpenDrive(XodrBase):
 
         for j in self.junctions:
             element.append(j.get_element())
+
+        for jg in self.junction_groups:
+            element.append(jg.get_element())
 
         return element
 
