@@ -1084,3 +1084,21 @@ def test_header_geo_reference(tmpdir):
 
     assert geo_reference_str1 in temp_road_file.read()
     assert geo_reference_str2 not in temp_road_file.read()
+
+
+def test_add_junction_group():
+    odr = xodr.OpenDrive("myroad")
+    group = xodr.JunctionGroup("roundabout", 1)
+    group.add_junction(100)
+    odr.add_junction_group(group)
+    assert odr.junction_groups == [group]
+    assert odr.get_element().find("junctionGroup") is not None
+    with pytest.raises(xodr.IdAlreadyExists):
+        odr.add_junction_group(xodr.JunctionGroup("other", 1))
+    with pytest.raises(TypeError):
+        odr.add_junction_group("not a group")
+
+    odr2 = xodr.OpenDrive("myroad")
+    assert odr != odr2
+    odr2.add_junction_group(group)
+    assert odr == odr2

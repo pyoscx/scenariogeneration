@@ -1471,3 +1471,371 @@ def test_direct_junction_rejects_adjustable_planview_without_lanes(
         road1.succ_direct_junction == {} and road2.pred_direct_junction == {}
     )
     assert jc.junction.connections == []
+
+
+def _lane_inner_edge(road, lane_id, at_end):
+    """world (x, y) of the inner edge of a lane at the start or end of a road"""
+    x, y, h = (
+        road.planview.get_end_point()
+        if at_end
+        else road.planview.get_start_point()
+    )
+    lanesection = road.lanes.lanesections[-1 if at_end else 0]
+    s = road.planview.get_total_length() - lanesection.s if at_end else 0
+    lanes = lanesection.leftlanes if lane_id > 0 else lanesection.rightlanes
+    t = sum(lane.get_width(s) for lane in lanes[: abs(lane_id) - 1])
+    t = t if lane_id > 0 else -t
+    return np.array([x - t * np.sin(h), y + t * np.cos(h)])
+
+
+def _junction_lane_errors(odr, junction):
+    """distance between every pair of lanes linked in a junction, at both
+    ends of the connecting roads"""
+    errors = []
+    for connection in junction.connections:
+        connecting = odr.roads[str(connection.connecting_road)]
+        incoming = odr.roads[str(connection.incoming_road)]
+        connecting_at_end = connection.contact_point == xodr.ContactPoint.end
+        incoming_at_end = bool(
+            incoming.successor
+            and incoming.successor.element_type == xodr.ElementType.junction
+            and incoming.successor.element_id == junction.id
+        )
+        for incoming_lane, connecting_lane in connection.links:
+            errors.append(
+                np.linalg.norm(
+                    _lane_inner_edge(incoming, incoming_lane, incoming_at_end)
+                    - _lane_inner_edge(
+                        connecting, connecting_lane, connecting_at_end
+                    )
+                )
+            )
+    return errors
+
+
+@pytest.mark.parametrize("road_connection", ["predecessor", "successor"])
+def test_common_junction_lane_connection_places_road_after_it(
+    road_connection,
+):
+    """the road after a lane-specific connecting road, which only has lanes
+    on one side, is placed with the lane offset of the connection"""
+    road1 = xodr.create_road(xodr.Line(50), 1, left_lanes=1, right_lanes=1)
+    if road_connection == "predecessor":
+        road2 = xodr.create_road(xodr.Line(50), 2, left_lanes=0, right_lanes=2)
+        lane_two = -2
+    else:
+        road2 = xodr.create_road(xodr.Line(50), 2, left_lanes=2, right_lanes=0)
+        lane_two = 2
+    jc = xodr.CommonJunctionCreator(100, "junction")
+    jc.add_incoming_road_cartesian_geometry(road1, 0, 0, 0, "successor")
+    jc.add_incoming_road_cartesian_geometry(
+        road2, 30, 20, -2.5, road_connection
+    )
+    jc.add_connection(1, 2, -1, lane_two)
+    odr = xodr.OpenDrive("junction")
+    odr.add_road(road1)
+    odr.add_road(road2)
+    odr.add_junction_creator(jc)
+    odr.adjust_roads_and_lanes()
+    errors = _junction_lane_errors(odr, jc.junction)
+    assert errors and max(errors) < 1e-6, errors
+
+
+def _roundabout(
+    lanes=2,
+    arm_lanes=((1, 1), (2, 2), (1, 1), (1, 1)),
+    connections=("successor", "predecessor", "predecessor", "successor"),
+    angles=(np.pi, np.pi / 2, 0, -np.pi / 2),
+    rule=xodr.TrafficRule.RHT,
+):
+    roundabout = xodr.RoundaboutCreator(
+        1, "roundabout", radius=30, lanes=lanes, startnum=100, rule=rule
+    )
+    roads = []
+    for i, (left, right) in enumerate(arm_lanes):
+        road = xodr.create_road(
+            xodr.Line(50), i + 1, left_lanes=left, right_lanes=right, rule=rule
+        )
+        roundabout.add_incoming_road(road, angles[i], connections[i])
+        roads.append(road)
+    return roundabout, roads
+
+
+def _roundabout_odr(roundabout, roads):
+    odr = xodr.OpenDrive("roundabout")
+    for road in roads:
+        odr.add_road(road)
+    odr.add_junction_creator(roundabout)
+    odr.adjust_roads_and_lanes()
+    return odr
+
+
+RULES = [xodr.TrafficRule.RHT, xodr.TrafficRule.LHT]
+
+
+class TestRoundaboutCreator:
+    def test_structure(self):
+        roundabout, roads = _roundabout()
+        roundabout.create()
+        # one junction per road, numbered from startnum in the order added
+        assert [j.id for j in roundabout.junctions] == [100, 101, 102, 103]
+        assert roundabout.junction_group.junctions == [100, 101, 102, 103]
+        assert (
+            roundabout.junction_group.junction_type
+            == xodr.JunctionGroupType.roundabout
+        )
+        assert roads[0].successor.element_id == 100
+        assert roads[1].predecessor.element_id == 101
+        # the ring roads are normal roads between the junctions, ids after
+        # the junction ids
+        assert [r.id for r in roundabout.ring_roads] == [104, 105, 106, 107]
+        for road in roundabout.ring_roads:
+            assert road.road_type == -1
+            assert road.predecessor.element_type == xodr.ElementType.junction
+            assert road.successor.element_type == xodr.ElementType.junction
+            assert len(road.lanes.lanesections[0].rightlanes) == 2
+            assert len(road.lanes.lanesections[0].leftlanes) == 0
+        # through, entry and exit per junction; road 2 has two lanes in and
+        # out
+        assert [len(j.connections) for j in roundabout.junctions] == [
+            4,
+            6,
+            4,
+            4,
+        ]
+        ids = [r.id for r in roundabout.get_connecting_roads()]
+        assert len(ids) == len(set(ids))
+        assert min(ids) == 104
+
+    def test_create_twice(self):
+        roundabout, _ = _roundabout()
+        roundabout.create()
+        n_roads = len(roundabout.get_connecting_roads())
+        roundabout.create()
+        assert len(roundabout.get_connecting_roads()) == n_roads
+
+    @pytest.mark.parametrize("rule", RULES)
+    @pytest.mark.parametrize("ring_lanes", [1, 2, 3])
+    @pytest.mark.parametrize(
+        "connections",
+        [
+            ("successor", "predecessor", "predecessor", "successor"),
+            ("predecessor", "successor", "successor", "predecessor"),
+        ],
+    )
+    def test_lanes_meet(self, ring_lanes, connections, rule):
+        roundabout, roads = _roundabout(
+            lanes=ring_lanes, connections=connections, rule=rule
+        )
+        odr = _roundabout_odr(roundabout, roads)
+        for junction in roundabout.junctions:
+            errors = _junction_lane_errors(odr, junction)
+            assert errors and max(errors) < 1e-6, (junction.id, errors)
+
+    @pytest.mark.parametrize("rule", RULES)
+    def test_ring_is_closed(self, rule):
+        roundabout, roads = _roundabout(rule=rule)
+        odr = _roundabout_odr(roundabout, roads)
+        # every ring road starts where the through road before it ends
+        for junction in roundabout.junctions:
+            through = odr.roads[str(junction.connections[0].connecting_road)]
+            ring_after = odr.roads[str(through.successor.element_id)]
+            np.testing.assert_allclose(
+                through.planview.get_end_point(),
+                ring_after.planview.get_start_point(),
+                atol=1e-6,
+            )
+
+    @pytest.mark.parametrize(
+        "rule, arm_lanes",
+        [
+            (xodr.TrafficRule.RHT, ((0, 1), (1, 0), (1, 1), (1, 1))),
+            (xodr.TrafficRule.LHT, ((1, 0), (0, 1), (1, 1), (1, 1))),
+        ],
+    )
+    def test_one_way_roads(self, rule, arm_lanes):
+        """a road with lanes only into the roundabout only gets an entry,
+        one with lanes only out of it only an exit"""
+        roundabout, roads = _roundabout(arm_lanes=arm_lanes, rule=rule)
+        odr = _roundabout_odr(roundabout, roads)
+        # through road (2 connections) and the entry or the exit
+        assert len(roundabout.junctions[0].connections) == 3
+        assert len(roundabout.junctions[1].connections) == 3
+        for junction in roundabout.junctions:
+            errors = _junction_lane_errors(odr, junction)
+            assert max(errors) < 1e-6
+
+    def test_written(self):
+        roundabout, roads = _roundabout()
+        odr = _roundabout_odr(roundabout, roads)
+        element = odr.get_element()
+        groups = element.findall("junctionGroup")
+        assert len(groups) == 1
+        assert groups[0].attrib == {
+            "name": "roundabout",
+            "id": "1",
+            "type": "roundabout",
+        }
+        assert [
+            ref.attrib["junction"]
+            for ref in groups[0].findall("junctionReference")
+        ] == ["100", "101", "102", "103"]
+        assert len(element.findall("junction")) == 4
+
+    def test_constant_elevation(self):
+        roundabout, _ = _roundabout()
+        roundabout.add_constant_elevation(5)
+        roundabout.create()
+        for road in roundabout.get_connecting_roads():
+            assert road.elevationprofile.elevations[0].a == 5
+
+    def test_too_few_roads(self):
+        roundabout = xodr.RoundaboutCreator(1, "roundabout", 30, 2)
+        road = xodr.create_road(xodr.Line(50), 1)
+        roundabout.add_incoming_road(road, 0, "successor")
+        with pytest.raises(xodr.NotEnoughInputArguments):
+            roundabout.create()
+
+    def test_roads_too_close(self):
+        roundabout, _ = _roundabout(
+            arm_lanes=((1, 1), (1, 1)),
+            connections=("successor", "successor"),
+            angles=(0, 0.3),
+        )
+        with pytest.raises(xodr.GeneralIssueInputArguments):
+            roundabout.create()
+
+    def test_same_angle(self):
+        roundabout = xodr.RoundaboutCreator(1, "roundabout", 30, 2)
+        roundabout.add_incoming_road(
+            xodr.create_road(xodr.Line(50), 1), 0, "successor"
+        )
+        with pytest.raises(xodr.GeneralIssueInputArguments):
+            roundabout.add_incoming_road(
+                xodr.create_road(xodr.Line(50), 2), 2 * np.pi, "successor"
+            )
+
+    def test_add_after_create(self):
+        roundabout, _ = _roundabout()
+        roundabout.create()
+        with pytest.raises(xodr.GeneralIssueInputArguments):
+            roundabout.add_incoming_road(
+                xodr.create_road(xodr.Line(50), 9), 1, "successor"
+            )
+
+    @pytest.mark.parametrize(
+        "radius, lanes, lane_width, clearance",
+        [(5, 2, 3, 10), (30, 0, 3, 10), (30, 2, 0, 10), (30, 2, 3, 0)],
+    )
+    def test_bad_input(self, radius, lanes, lane_width, clearance):
+        with pytest.raises(xodr.GeneralIssueInputArguments):
+            roundabout = xodr.RoundaboutCreator(
+                1, "roundabout", radius, lanes, lane_width
+            )
+            roundabout.add_incoming_road(
+                xodr.create_road(xodr.Line(50), 1),
+                0,
+                "successor",
+                clearance=clearance,
+            )
+
+    def test_left_hand_traffic(self):
+        roundabout, roads = _roundabout(rule=xodr.TrafficRule.LHT)
+        odr = _roundabout_odr(roundabout, roads)
+        assert roundabout.rule == xodr.TrafficRule.LHT
+        for road in roundabout.get_connecting_roads():
+            assert road.rule == xodr.TrafficRule.LHT
+        for road in roundabout.ring_roads:
+            assert len(road.lanes.lanesections[0].leftlanes) == 2
+            assert len(road.lanes.lanesections[0].rightlanes) == 0
+            assert road.planview._raw_geometries[0].curvature < 0
+        # road 1 ends in the roundabout: its left lane drives in, and gets
+        # the outer lane of the ring
+        entry = [
+            c
+            for c in roundabout.junctions[0].connections
+            if c.incoming_road == 1
+        ]
+        assert [link[0] for c in entry for link in c.links] == [1]
+        entry_road = odr.roads[str(entry[0].connecting_road)]
+        assert entry_road.successor.element_id in [
+            r.id for r in roundabout.ring_roads
+        ]
+        written = odr.get_element().findall("road")
+        assert {road.attrib["rule"] for road in written} == {"LHT"}
+
+    def test_left_hand_traffic_is_mirrored(self):
+        """a left hand roundabout is the mirror image of a right hand one
+        with mirrored roads"""
+        angles = (np.pi, np.pi / 2, 0.3, -np.pi / 2)
+        arm_lanes = ((1, 2), (2, 1), (1, 1), (0, 1))
+        rht, rht_roads = _roundabout(arm_lanes=arm_lanes, angles=angles)
+        lht, lht_roads = _roundabout(
+            arm_lanes=[(right, left) for left, right in arm_lanes],
+            angles=[-angle for angle in angles],
+            rule=xodr.TrafficRule.LHT,
+        )
+        rht_odr = _roundabout_odr(rht, rht_roads)
+        lht_odr = _roundabout_odr(lht, lht_roads)
+        assert sorted(rht_odr.roads) == sorted(lht_odr.roads)
+        for road_id, road in rht_odr.roads.items():
+            mirrored = lht_odr.roads[road_id]
+            for get in ("get_start_point", "get_end_point"):
+                x, y, h = getattr(road.planview, get)()
+                mx, my, mh = getattr(mirrored.planview, get)()
+                np.testing.assert_allclose(
+                    [mx, my, np.cos(mh), np.sin(mh)],
+                    [x, -y, np.cos(h), -np.sin(h)],
+                    atol=1e-6,
+                    err_msg="road " + road_id,
+                )
+
+    def test_wrong_traffic_rule(self):
+        roundabout = xodr.RoundaboutCreator(
+            1, "roundabout", 30, 2, rule=xodr.TrafficRule.LHT
+        )
+        with pytest.raises(xodr.GeneralIssueInputArguments):
+            roundabout.add_incoming_road(
+                xodr.create_road(xodr.Line(50), 1), 0, "successor"
+            )
+
+    @pytest.mark.parametrize("rule", RULES)
+    def test_roadmarks(self, rule):
+        """only the inner edge of the ring and the outer edges of the
+        entries and exits are solid in the junctions"""
+        roundabout, _ = _roundabout(
+            arm_lanes=((1, 1), (2, 2), (1, 1), (1, 1)), rule=rule
+        )
+        roundabout.create()
+
+        def mark(lane):
+            return lane.roadmark[0].marking_type
+
+        solid, broken = xodr.RoadMarkType.solid, xodr.RoadMarkType.broken
+        for junction in roundabout.junctions:
+            roads = [
+                road
+                for road in roundabout.junction_roads
+                if road.road_type == junction.id
+            ]
+            through, entries_exits = roads[0], roads[1:]
+            lanesection = through.lanes.lanesections[0]
+            assert mark(lanesection.centerlane) == solid
+            ring_lanes = lanesection.leftlanes + lanesection.rightlanes
+            assert [mark(lane) for lane in ring_lanes] == [broken, broken]
+            for road in entries_exits:
+                lanesection = road.lanes.lanesections[0]
+                assert mark(lanesection.centerlane) == broken
+            # one entry and one exit per lane of the road, the second of
+            # two is the outermost
+            lanes = 1 if len(entries_exits) == 2 else 2
+            outer = [
+                mark(
+                    (
+                        r.lanes.lanesections[0].leftlanes
+                        + r.lanes.lanesections[0].rightlanes
+                    )[0]
+                )
+                for r in entries_exits
+            ]
+            assert outer == ([broken] * (lanes - 1) + [solid]) * 2

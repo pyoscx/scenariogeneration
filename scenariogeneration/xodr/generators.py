@@ -36,6 +36,7 @@ from .enumerations import (
     MarkRule,
     ObjectType,
     RoadMarkType,
+    TrafficRule,
 )
 from .exceptions import (
     GeneralIssueInputArguments,
@@ -101,6 +102,7 @@ def create_road(
     center_road_mark: RoadMark = std_roadmark_solid(),
     lane_width: float = 3,
     lane_width_end: Optional[float] = None,
+    rule: TrafficRule = TrafficRule.RHT,
 ) -> Road:
     """Create a road with one lane section and different numbers of lanes.
 
@@ -133,6 +135,8 @@ def create_road(
     lane_width_end : float, optional
         The end width of all lanes. Can only be used when `left_lanes`
         and `right_lanes` are integers.
+    rule : TrafficRule, optional
+        The traffic rule of the road. Default is TrafficRule.RHT.
 
     Returns
     -------
@@ -198,7 +202,7 @@ def create_road(
     else:
         lanes = Lanes()
 
-    road = Road(id, pv, lanes, road_type=road_type)
+    road = Road(id, pv, lanes, road_type=road_type, rule=rule)
 
     return road
 

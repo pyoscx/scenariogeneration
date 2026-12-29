@@ -359,5 +359,6 @@ if __name__ == "__main__":
     sce.generate(".")
 
     # uncomment the following lines to display the scenario using esmini
-    # from scenariogeneration import esmini
-    # esmini(sce,os.path.join('esmini'))
+    from scenariogeneration import esmini
+
+    esmini(sce, os.path.join("../esmini-demo"))

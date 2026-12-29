@@ -175,7 +175,7 @@ __NOTE:__ At present, the LaneDef on both right and left side has to coincide in
 
 ### JunctionCreators
 
-Since version 0.8.0 the xodr module contains two JunctionCreators. The JunctionCreators replaces the create_junction, create_direct_junction, and create_junction_roads, which had some limmitations when it came to create custom junctions.
+Since version 0.8.0 the xodr module contains JunctionCreators: the *CommonJunctionCreator* and the *DirectJunctionCreator*, and later the *RoundaboutCreator*. The JunctionCreators replaces the create_junction, create_direct_junction, and create_junction_roads, which had some limmitations when it came to create custom junctions.
 
 #### CommonJunctionCreator
 The *CommonJunctionCreator* is the class that helps the user to create the *common* junctions in OpenDRIVE, this is done in two steps: (1) adding the road to connect to the junction and its position, (2) adding connections between roads and optionally lanes.
@@ -321,6 +321,58 @@ odr.add_junction_creator(junction_creator)
 odr.adjust_roads_and_lanes()
 
 ```
+
+#### RoundaboutCreator
+
+The *RoundaboutCreator* creates a roundabout the way the OpenDRIVE standard describes it: every road connected to the roundabout gets its own *common* junction, the parts of the ring between these junctions are normal roads, and all the junctions are put in a *junctionGroup* of type *roundabout*. Each junction holds three kinds of connecting roads:
+- the ring through the junction, one road with all lanes of the ring,
+- the entry, from the lanes of the road driving towards the roundabout to the outer lanes of the ring,
+- the exit, from the outer lanes of the ring to the lanes of the road driving away from it.
+
+The ring is one way. With right hand traffic (default) it is driven counter-clockwise and its lanes are right lanes, with left hand traffic (*rule=xodr.TrafficRule.LHT*) it is driven clockwise and its lanes are left lanes. In both cases the reference line of the ring is its inner edge. The roads connected to a left hand roundabout have to be left hand traffic as well (*create_road* has a *rule* parameter for this).
+
+The roundabout is defined by its outer *radius*, the number of *lanes* and their *lane_width*. The IDs are all based on *startnum*: the junctions get the IDs *startnum*, *startnum + 1*, ... in the order the roads are added, and all roads created by the roundabout get the IDs after these.
+
+```python
+from scenariogeneration import xodr
+import numpy as np
+
+roundabout = xodr.RoundaboutCreator(
+            id = 1,
+            name = 'my_roundabout',
+            radius = 30,
+            lanes = 2,
+            startnum = 100)
+```
+
+The roads are added with *add_incoming_road*, similar to the *add_incoming_road_circular_geometry* of the *CommonJunctionCreator*: the road is placed in a local coordinate system with the center of the roundabout in the origin, on the line from the center with the given *angle*, pointing towards the center. The *road_connection* tells if the road connects to the roundabout with its end ('successor') or its start ('predecessor'). The *clearance* is the distance from the outer edge of the ring to the end of the road (default 10 m), and decides how long the entry and exit are; the entry and exit together take up an arc of the ring as long as the width of the road plus two times the clearance, so roads placed too close to each other will raise an error.
+
+```python
+road1 = xodr.create_road(xodr.Line(100), id=1, left_lanes=2, right_lanes=2)
+road2 = xodr.create_road(xodr.Line(100), id=2, left_lanes=1, right_lanes=1)
+road3 = xodr.create_road(xodr.Line(100), id=3, left_lanes=2, right_lanes=2)
+
+roundabout.add_incoming_road(road1, angle = np.pi, road_connection = 'successor')
+roundabout.add_incoming_road(road2, angle = np.pi/2, road_connection = 'predecessor', clearance = 5)
+roundabout.add_incoming_road(road3, angle = 0, road_connection = 'predecessor')
+```
+
+No connections have to be added by the user. The driving lanes next to the center lane of each road are connected to the ring, paired from the outside of the ring so the entries (and exits) don't cross: the lane farthest from the center lane of the road gets the outermost lane of the ring. If a road has more lanes than the ring, only as many lanes as the ring has are connected.
+
+Finally the roads are added to the *OpenDrive* object, and the roundabout with *add_junction_creator*, which creates the roundabout (it can also be created before with the *create* method) and adds its roads, junctions and junction group.
+
+```python
+odr = xodr.OpenDrive('myroad')
+
+odr.add_road(road1)
+odr.add_road(road2)
+odr.add_road(road3)
+
+odr.add_junction_creator(roundabout)
+odr.adjust_roads_and_lanes()
+```
+
+As for the *CommonJunctionCreator*, a constant elevation of the roundabout can be set with *add_constant_elevation*. A complete example can be found in [roundabout_creator](examples/xodr/roundabout_creator.html).
 
 ## ScenarioGenerator
 
