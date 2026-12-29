@@ -135,9 +135,13 @@ class Event(VersionBase):
 
         event = Event(name, prio, maxexec)
 
-        event.add_trigger(
-            Trigger.parse(find_mandatory_field(element, "StartTrigger"))
-        )
+        # StartTrigger is optional from OpenSCENARIO 1.1
+        if element.find("StartTrigger") is not None or event.isVersion(
+            minor=0
+        ):
+            event.add_trigger(
+                Trigger.parse(find_mandatory_field(element, "StartTrigger"))
+            )
 
         for a in element.findall("Action"):
             event.action.append(_Action.parse(a))

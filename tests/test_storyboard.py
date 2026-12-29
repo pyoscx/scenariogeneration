@@ -197,6 +197,24 @@ def test_event(trigger, speedaction):
         event.add_trigger(OSC.SpeedCondition(5, OSC.Rule.greaterOrEqual))
 
 
+def test_event_without_start_trigger(speedaction):
+    event = OSC.Event("myfirstevent", OSC.Priority.overwrite)
+    event.add_action("newspeed", speedaction)
+    element = event.get_element()
+
+    parsed = OSC.Event.parse(element)
+    assert parsed.trigger is None
+    assert parsed == event
+    assert parsed.get_element().find("StartTrigger") is None
+    assert version_validation("Event", parsed, 1) == ValidationResponse.OK
+    assert version_validation("Event", parsed, 2) == ValidationResponse.OK
+
+    # the trigger is mandatory in OpenSCENARIO 1.0
+    event.setVersion(minor=0)
+    with pytest.raises(OSC.XMLStructureError):
+        OSC.Event.parse(element)
+
+
 def test_maneuver(tmpdir, trigger, speedaction):
     event = OSC.Event("myfirstevent", OSC.Priority.overwrite)
     event.add_trigger(trigger)
